@@ -16,3 +16,6 @@ comodino-chains	The comodino --check-only run stops at authorization.json. What 
 comodino-metadynamics	Submit the shared-walker metadynamics suite for r01/04_metadynamics.
 none	Write a Python function that parses a CSV file.
 none	Fix the failing pytest in my Flask web app.
+berkelium	Run this PyTorch training on an H100 on Berkelium.
+berkelium	kubectl says unknown command "oidc-login" with the kubeconfig from the Berkelium portal.
+berkelium	Should this vLLM server run on Lawrencium or on the lab Kubernetes cluster?

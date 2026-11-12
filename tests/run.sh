@@ -281,6 +281,27 @@ check "lammps_perf parses a log" "$(bash "$repo/skills/lrc-lammps/scripts/lammps
 echo "no run" > "$tmp/empty.log"
 bash "$repo/skills/lrc-lammps/scripts/lammps_perf.sh" "$tmp/empty.log" >/dev/null 2>&1; check "lammps_perf reports logs without a run" "$?" "1"
 
+# berkelium bk.sh (fake curl answering the MCP handshake and echoing the tool call)
+bk="$repo/skills/berkelium/scripts/bk.sh"
+cat > "$fake/curl" <<'SH'
+#!/bin/bash
+args="$*"
+if [[ "$args" == *" -D "* ]]; then printf 'Mcp-Session-Id: s1\r\n'; exit 0; fi
+[[ "$args" == *tools/call* ]] || exit 0
+[[ "$args" == *"Mcp-Session-Id: s1"* ]] || { echo 'data: {"error":{"message":"no session"}}'; exit 0; }
+tool="$(grep -oE '"name":"[a-z_]+"' <<< "$args" | head -1 | cut -d'"' -f4)"
+printf 'data: {"result":{"content":[{"type":"text","text":"called %s"}]}}\n' "$tool"
+SH
+chmod +x "$fake/curl"
+check "bk.sh rules calls the rules tool" "$(PATH="$fake:$PATH" bash "$bk" rules)" "called get_cluster_rules_and_specs"
+printf 'kind: Pod\n' > "$tmp/pod.yaml"
+check "bk.sh validate sends the manifest" "$(PATH="$fake:$PATH" bash "$bk" validate "$tmp/pod.yaml")" "called validate_manifest"
+check "bk.sh validate reads stdin" "$(PATH="$fake:$PATH" bash "$bk" validate - < "$tmp/pod.yaml")" "called validate_manifest"
+check "bk.sh ping" "$(PATH="$fake:$PATH" BK_MCP_URL=https://x.invalid/mcp bash "$bk" ping)" "ok https://x.invalid/mcp"
+bash "$bk" validate >/dev/null 2>&1; check "bk.sh validate needs a file" "$?" "2"
+bash "$bk" bogus >/dev/null 2>&1; check "bk.sh unknown command rejected" "$?" "2"
+rm "$fake/curl"
+
 # install.sh --personal
 phome="$tmp/phome" && mkdir -p "$phome"
 HOME="$phome" USER=jdoe "$repo/install.sh" --personal >/dev/null

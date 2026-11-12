@@ -1,7 +1,7 @@
 #!/bin/bash
 # Checks the cluster facts the skills state against live Lawrencium: partition cores and accounts
-# (lrc-cluster scripts/partitions.sh), GPU nodes, every lammps module the skills name, the Lmod default, group paths
-# and the age of measured reference rates. Run on an LRC login node as a nano member, e.g. monthly from a timer.
+# (lrc-cluster scripts/partitions.sh), GPU nodes, every lammps module the skills name, the Lmod default, group paths,
+# the Berkelium admission rules the berkelium skill states, and the age of measured reference rates. Run on an LRC login node as a nano member, e.g. monthly from a timer.
 # usage: tests/site.sh
 # Prints "ok", "DRIFT" (a skill states something false: fix the skill) or "STALE" (re-measure) lines; exits 1 on DRIFT.
 set -uo pipefail
@@ -37,6 +37,17 @@ for path in /global/home/groups-sw/nano/modulefiles/rocky-8.x86_64 /global/home/
         /global/home/groups/nano/share/mdwatch/examples/opencode-agent.sh; do
     [[ -e $path ]] && ok "exists $path" || bad "missing $path"
 done
+
+bk="$repo/skills/berkelium/scripts/bk.sh"
+if rules=$(bash "$bk" rules 2>/dev/null); then
+    for name in nvidia.com/h100 nvidia.com/a100 nvidia.com/a40 amd.com/gpu nvidia-h100 mig.nvidia.com "storageClassName: cephfs"; do
+        grep -qF "$name" <<< "$rules" && ok "berkelium rules mention $name" || bad "berkelium rules no longer mention $name"
+    done
+    pvc=$'apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata: {name: p}\nspec: {storageClassName: ceph-rbd, accessModes: [ReadWriteOnce], resources: {requests: {storage: 1Gi}}}'
+    grep -q cephfs-storageclass-required <<< "$(bash "$bk" validate - <<< "$pvc")" && ok "berkelium validator rejects ceph-rbd" || bad "berkelium validator accepts ceph-rbd; berkelium says cephfs only"
+else
+    bad "berkelium MCP server unreachable"
+fi
 
 measured=$(grep -oE 'Reference rates \([0-9]{4}-[0-9]{2}' "$repo/skills/lrc-nodes/assets/node_bench.sbatch" | grep -oE '[0-9]{4}-[0-9]{2}')
 age_days=$(( ($(date +%s) - $(date -d "$measured-01" +%s)) / 86400 ))

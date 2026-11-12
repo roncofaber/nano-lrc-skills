@@ -1,6 +1,6 @@
 # nano-lrc-skills
 
-[Agent skills](https://agentskills.io) and scripts for running calculations on the LBL Lawrencium cluster (LRC) as a member of the nano group: SLURM partitions and accounts, MPI binding, node health, LAMMPS, job watching, and CoMoDInO molecular dynamics campaigns. They work in any agent that reads `~/.claude/skills` or `~/.agents/skills` (Claude Code, Codex, Gemini CLI, opencode, ...), and every script also runs by hand.
+[Agent skills](https://agentskills.io) and scripts for running calculations on the LBL Lawrencium cluster (LRC) as a member of the nano group: SLURM partitions and accounts, MPI binding, node health, LAMMPS, job watching, and CoMoDInO molecular dynamics campaigns, plus the LBL Berkelium Kubernetes cluster for GPU and container work. They work in any agent that reads `~/.claude/skills` or `~/.agents/skills` (Claude Code, Codex, Gemini CLI, opencode, ...), and every script also runs by hand.
 
 The skills encode site facts (partition names, core counts, the nano module tree, measured performance), so outside Lawrencium they are mostly an example of how to write cluster skills for your own site.
 
@@ -53,6 +53,7 @@ Nodes that fail jobs or run slow while SLURM calls them healthy go in the group 
 | `lrc-nodes` | where a job can start, waiting for N free nodes, slow and excluded nodes |
 | `lrc-lammps` | LAMMPS modules, launch lines, benchmarking, provenance |
 | `lrc-mdwatch` | waiting for jobs, job events, stall detection, failure diagnosis with [mdwatch](https://github.com/roncofaber/mdwatch) |
+| `berkelium` | the LBNL Berkelium Kubernetes cluster: access, kubelogin, GPU pods, CephFS, ingress, Coder, manifest validation |
 | `comodino-campaigns` | CoMoDInO campaign setup, decisions, engine validation, analysis |
 | `comodino-chains` | checking, submitting and resuming CoMoDInO bundles and walker starts |
 | `comodino-metadynamics` | CoMoDInO shared-walker metadynamics suites |
@@ -74,6 +75,7 @@ Each skill keeps its scripts in `scripts/` and job templates in `assets/`. Every
 | `lrc-lammps/scripts/engine_info.sh` | module, resolved executable and sha256 of a LAMMPS build |
 | `lrc-lammps/scripts/lammps_perf.sh` | ranks, steps/s and ns/day from LAMMPS logs |
 | `lrc-mdwatch/scripts/watchers.sh` | running waits and watchers, last job events, watcher log tails |
+| `berkelium/scripts/bk.sh` | Berkelium admission rules and manifest validation through its MCP server |
 | `comodino-chains/scripts/submit_chain.sh` | submits one CoMoDInO bundle as one chain job |
 | `comodino-metadynamics/scripts/submit_suite.sh` | submits the stages of a shared-walker suite as one job |
 
