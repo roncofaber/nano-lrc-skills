@@ -21,6 +21,7 @@ while read -r part account cores; do
 done < <(bash "$repo/skills/lrc-cluster/scripts/partitions.sh")
 
 expect "etna_gpu V100 nodes have 2 GPUs" "$(sinfo -h -N -p etna_gpu -o %G | grep V100 | sort -u)" "gpu:V100:2"
+expect "QOS normal allows 1000 submitted jobs" "$(sacctmgr -nP show qos normal format=maxsubmitpu)" "1000"
 usable_k80=$(sinfo -h -N -p etna_gpu -t idle,mix,alloc -o %G | grep -c K80)
 expect "etna_gpu K80 nodes unusable" "$usable_k80" "0"
 
