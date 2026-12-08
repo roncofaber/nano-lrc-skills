@@ -24,7 +24,9 @@ expect "etna_gpu V100 nodes have 2 GPUs" "$(sinfo -h -N -p etna_gpu -o %G | grep
 usable_k80=$(sinfo -h -N -p etna_gpu -t idle,mix,alloc -o %G | grep -c K80)
 expect "etna_gpu K80 nodes unusable" "$usable_k80" "0"
 
-type -t module >/dev/null || source /etc/profile.d/modules.sh
+# Outside a login shell (autosync under systemd) /etc/profile.d/modules.sh gives Tcl Environment Modules, which cannot read Lua modulefiles.
+[[ -n "${LMOD_CMD:-}" ]] || source /usr/share/lmod/lmod/init/bash
+module use /global/home/groups-sw/nano/modulefiles/rocky-8.x86_64
 available=$(module -t avail lammps 2>&1)
 for mod in $(grep -rhoE 'lammps/(old/)?[0-9]{8}[a-z0-9]*-[a-z0-9]+' "$repo"/skills "$repo"/workflows --include='*.md' | sort -u); do
     grep -qx "$mod" <<< "$available" && ok "module $mod exists" || bad "module $mod no longer exists"
