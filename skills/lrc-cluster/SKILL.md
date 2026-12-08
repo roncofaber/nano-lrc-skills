@@ -35,12 +35,13 @@ Scripts are in this skill's `scripts/` folder; run them with `bash`, and `-h` pr
 ## Submitting
 
 - Start from [assets/etna_cpu.sbatch](assets/etna_cpu.sbatch) and pick the partition at submission (`sbatch -p etna_c40 ...`). It takes whole nodes and runs one bound rank per allocated core, `$(( SLURM_CPUS_ON_NODE * SLURM_NNODES ))`: never hard-code 24. Use fewer ranks only for a measured reason, and record it.
-- Size `--time` from measured throughput, not step counts alone.
+- Size `--time` from measured throughput.
 - Submit with `bash scripts/xbatch.sh` (`lrc-nodes` for the excluded-nodes list). Never hold `salloc` sessions for real work: they block the session and die with it.
 - One job per configuration: independent rank counts or parameter points are separate jobs or a job array (`sbatch --array`), never a loop or a set of programs inside one allocation. Dependent steps of one calculation go in one job (a chain script).
 - Never sleep-poll `squeue`. Use `mdwatch` if it is on PATH (`lrc-mdwatch`), otherwise check back later.
 - Long-lived project data goes on `/global/scratch/users/$USER/`, not `$HOME`.
-- Record conventions and findings in the project's `AGENTS.md` as they appear.
+- Record findings in the project's `AGENTS.md`.
+- At most 100 jobs pending plus running; never traverse shared filesystems unbounded; find software with `module spider` ([references/agents.md](references/agents.md)).
 
 ## MPI binding is mandatory
 
