@@ -11,7 +11,7 @@ Sources: [Logging in](https://scienceit-docs.lbl.gov/hpc/accounts/loggingin/), [
 
 ## SSH certificate (no OTP per login)
 
-- Science IT's [lrc-scripts](https://github.com/lbnl-science-it/lrc-scripts) `request_cert.sh` trades the username, PIN and OTP for a signed certificate from `https://msm.scs.lbl.gov`, valid 12 hours by default (`-l LIFETIME`). Logins with it need no prompt until it expires. Needs `python3`, `curl` and `ssh-keygen`.
+- Science IT's [lrc-scripts](https://github.com/lbnl-science-it/lrc-scripts) `request_cert.sh` trades the username, PIN and OTP for a signed certificate from `https://msm.scs.lbl.gov`, valid 12 hours by default (`-l LIFETIME`). `lrc-login.lbl.gov` and `lrc-xfer.lbl.gov` accept it with no prompt until it expires; `rocky8-login.lbl.gov` rejects it. Needs `python3`, `curl` and `ssh-keygen`.
 - `request_cert.sh -p lrc` writes `~/.ssh/ssh_certs/lrc_cert`, `lrc_cert.pub` and `lrc_cert-cert.pub`, skips the request while the certificate is valid, and appends a `Host lrc-login` block to `~/.ssh/config` unless a line matching `Host.*lrc-login` exists. When `~/.ssh/config` is managed elsewhere (a dotfiles link), call it with `-o ~/.ssh/ssh_certs -n lrc_cert` instead, which skips both the validity check and the config edit, and add the block yourself:
 
   ```
