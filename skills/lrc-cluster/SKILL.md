@@ -1,6 +1,6 @@
 ---
 name: lrc-cluster
-description: Use when working on the LBL Lawrencium cluster (LRC, SLURM) as a nano group member - writing or submitting sbatch scripts, choosing a partition or account, binding MPI ranks, loading Lmod modules from the nano group tree, building software, or planning GPU runs - or when a job fails with "not enough slots", "Open RTE was unable to initialize properly ... get the cwd", a lost environment after `sbatch --export`, or MPI ranks running far slower than expected. For free, slow or excluded nodes use `lrc-nodes`; for LAMMPS `lrc-lammps`; for job events and failure diagnosis `lrc-mdwatch`.
+description: Use when working on the LBL Lawrencium cluster (LRC, SLURM) as a nano group member - writing or submitting sbatch scripts, choosing a partition or account, binding MPI ranks, loading Lmod modules from the nano group tree, building software, or planning GPU runs - or when a job fails with "not enough slots", "Open RTE was unable to initialize properly ... get the cwd", a lost environment after `sbatch --export`, MPI ranks running far slower than expected, or SSH to lrc-login failing ("Too many authentication failures", OTP prompts, an expired SSH certificate). For free, slow or excluded nodes use `lrc-nodes`; for LAMMPS `lrc-lammps`; for job events and failure diagnosis `lrc-mdwatch`.
 license: MIT
 compatibility: Requires a Lawrencium (LBL LRC) account in the nano group; SLURM, Lmod and bash.
 ---
@@ -64,3 +64,4 @@ Unbound ranks run up to 14x slower on etna.
 
 - `crontab` and `scrontab` may be disabled: run recurring tasks as systemd user timers (`systemctl --user list-timers`), which survive logout only with linger (`loginctl show-user $USER -p Linger`).
 - Group modules, Python environments, building software, GPU architectures and Jupyter: [references/software.md](references/software.md).
+- Logging in from a workstation (MFA, "Too many authentication failures", SSH certificates, VS Code Remote-SSH, Open OnDemand, Globus): [references/access.md](references/access.md).
