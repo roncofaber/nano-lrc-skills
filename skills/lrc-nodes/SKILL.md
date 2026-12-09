@@ -18,7 +18,7 @@ Commands on PATH (`lrc-cluster`, "Commands"); `-h` prints the usage. They skip t
 
 ## Where a job can start now
 
-Run `lrc-free-nodes` (default: every uncharged partition you can use). Only `idle=` nodes can start a job now (`sinfo -t idle` also lists unusable `idle*` nodes); `sinfo -R -p PARTITION` gives the reasons for the unavailable ones.
+Run `lrc-free-nodes` (default: every uncharged partition you can use). Only `idle=` nodes can start a job now (`sinfo -t idle` also lists unusable `idle*` and drained nodes); `sinfo -R -p PARTITION` gives the reasons for the unavailable ones.
 
 etna is often full, with many nodes drained. When it has no idle nodes, submit to `etna_bigmem` or `etna_c40` instead of queueing on `Priority`, and note the partition, since throughput differs.
 
@@ -43,4 +43,4 @@ Let the watcher submit, not the agent: an agent session can die before the windo
 - Two lists apply together: the nano group list (`LRC_EXCLUDE_NODES_FILE`, `/global/home/groups/nano/share/excluded_nodes`) and your personal list (`~/.config/nano-lrc-skills/excluded_nodes`). Every command here, `lrc-xbatch` and the CoMoDInO submitters skip both. `lrc-excluded-nodes -v` shows each node's layer.
 - Exclude a node only after it failed a job while SLURM reported it healthy, or `lrc-node-bench` marked it `DEGRADED`: `lrc-exclude add -m "WHY" -e "EVIDENCE" NODE` puts it in your list and in the exclusion of your pending jobs, so queued chain segments avoid it.
 - The group list changes every member's jobs: propose a node to the user, and add it (`add -s`) or remove it (`remove -s`) only with `LRC_EDIT_SHARED=1` after they agreed.
-- Entries are due for a recheck after 30 days. `lrc-exclude list -d` shows due entries; `lrc-exclude recheck -x` benches them against an idle healthy node; the daily housekeeping timer (`lrc-exclude timer on`) does both and removes personal entries that test healthy. Format, history and opt-ins: [references/exclusions.md](references/exclusions.md).
+- Entries are due for a recheck after 30 days. `lrc-exclude list -d` shows due entries; `lrc-exclude recheck -x` benches them against an idle healthy node; the housekeeping timer (every 4 hours) (`lrc-exclude timer on`) does both and removes personal entries that test healthy. Format, history and opt-ins: [references/exclusions.md](references/exclusions.md).
