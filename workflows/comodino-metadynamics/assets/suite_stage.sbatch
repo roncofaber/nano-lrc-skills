@@ -1,11 +1,8 @@
 #!/bin/bash
 #SBATCH --job-name=suite
-#SBATCH --account=nano
-#SBATCH --partition=etna
-#SBATCH --qos=normal
 #SBATCH --exclusive
 #SBATCH --nodes=12
-#SBATCH --ntasks-per-node=24  # submit_suite.sh sets the partition's core count
+#SBATCH --ntasks-per-node=24  # comodino-submit-suite sets the partition's core count
 #SBATCH --cpus-per-task=1
 #SBATCH --time=60:00:00
 #SBATCH --output=slurm-%x-%j.out
@@ -13,13 +10,14 @@
 # One or more stages (wall_ramp, wall_relax, metadynamics; STAGE may be a comma-separated list run in order) of a
 # shared-walker suite: all walkers start together in one mpirun split by LAMMPS -partition, one walker per node on all
 # its cores, then every walker is reviewed; a stage that does not pass ends the job. Submit with
-# submit_suite.sh SUITE STAGE [PARTITION] from CAMPAIGN/99_jobs; it sets nodes, cores per node and account.
+# comodino-submit-suite SUITE STAGE [PARTITION] from CAMPAIGN/99_jobs; it sets partition, account, nodes, cores per
+# node, ENV_BIN and MODULE.
 
 set -euo pipefail
 SUITE=${SUITE:?} STAGE=${STAGE:?} CODE=${CODE:?pin the campaign comodino worktree}
-MODULE=${MODULE:-lammps/20250722u6-gcc}
+MODULE=${MODULE:?LAMMPS module, e.g. lammps/20250722u6-gcc}
 
-export PATH="${ENV_BIN:-$HOME/miniforge3/envs/mdinterface/bin}:$PATH"
+export PATH="${ENV_BIN:?the env bin/ with comodino and mdinterface}:$PATH"
 export PYTHONPATH="$CODE${PYTHONPATH:+:$PYTHONPATH}"
 module load "$MODULE"
 LMP=$(readlink -f "$LMP_EXEC")

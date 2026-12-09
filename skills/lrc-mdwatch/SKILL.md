@@ -1,13 +1,13 @@
 ---
 name: lrc-mdwatch
-description: Use when `mdwatch` is on PATH on Lawrencium and a task waits for or reacts to SLURM jobs - waiting for sbatch jobs to end, reading job events, STALLED or NEAR_TIMEOUT events, a FAILED, TIMEOUT, OUT_OF_MEMORY or NODE_FAIL job, `mdwatch wait` exiting 1 or 124, or keeping a watcher alive across agent sessions. General submission rules are in `lrc-cluster`.
+description: Use when `mdwatch` is on PATH on Lawrencium and a task waits for or reacts to SLURM jobs - waiting for sbatch jobs to end, reading job events, STALLED, NEAR_TIMEOUT or PENDING_TOO_LONG events, silencing the walltime warning of self-stopping segments, a FAILED, TIMEOUT, OUT_OF_MEMORY or NODE_FAIL job, `mdwatch wait` exiting 1 or 124, or keeping a watcher alive across agent sessions. General submission rules are in `lrc-cluster`.
 license: MIT
 compatibility: Requires a Lawrencium (LBL LRC) account in the nano group; SLURM, Lmod and bash.
 ---
 
 # mdwatch on Lawrencium
 
-[mdwatch](https://github.com/roncofaber/mdwatch) polls your jobs every minute from a user timer and writes one JSON event per state change to `~/.local/state/mdwatch/events/`: SUBMITTED, STARTED, REQUEUED, NEAR_TIMEOUT (90% of walltime), STALLED (opt-in), then the terminal state (FINISHED, FAILED, TIMEOUT, CANCELLED, OUT_OF_MEMORY, NODE_FAIL, ...). Terminal events carry the workdir, output paths, `time_used`, `cpu_efficiency` and `max_rss`: use them to size `--time` and `--mem`.
+[mdwatch](https://github.com/roncofaber/mdwatch) polls your jobs every minute from a user timer and writes one JSON event per state change to `~/.local/state/mdwatch/events/`: SUBMITTED, STARTED, REQUEUED, PENDING_TOO_LONG (opt-in), NEAR_TIMEOUT (90% of walltime), STALLED (opt-in), then the terminal state (FINISHED, FAILED, TIMEOUT, CANCELLED, OUT_OF_MEMORY, NODE_FAIL, ...). Terminal events carry the workdir, output paths, `time_used`, `cpu_efficiency` and `max_rss`: use them to size `--time` and `--mem`.
 
 Install once per user: `/global/home/groups/nano/share/mdwatch/bin/mdwatch install`, then `mdwatch status`.
 
@@ -27,14 +27,17 @@ mdwatch show JOBID 60                     # latest event, workdir, last 60 lines
 
 Agent background commands can die silently, with no output and no notification. Make nothing depend on the agent noticing in time:
 
-- Never make a submission wait on the agent. Dependent stages go in one job; a submission that waits for free nodes goes in the queue of a detached `node_window.sh -q` (`lrc-nodes`).
+- Never make a submission wait on the agent. Dependent stages go in one job; a submission that waits for free nodes goes in the queue of a detached `lrc-node-window -q` (`lrc-nodes`).
 - Start anything that must outlive the session with `setsid nohup ... > /dev/null 2>&1 &`.
 - A background `mdwatch wait` is only a wake-up call; the record is `mdwatch events` and the watcher logs.
-- At the start of every turn run `bash scripts/watchers.sh [WATCHER_LOG...]` (this skill's folder): it lists running waits and watchers, the last job events and the log tails. Re-attach any wait that died.
+- At the start of every turn run `lrc-watchers [WATCHER_LOG...]` (`scripts/watchers.sh`): it lists running waits and watchers, the last job events and the log tails. Re-attach any wait that died.
 
 ## Per-job options
 
-Set in the job comment: `sbatch --comment=mdwatch:stall=30 ...` emits STALLED when nothing under the workdir or the job's output changed for 30 minutes. If the program writes outside the submit directory, add `watch=PATH`, or the job is falsely reported STALLED. `agent=off` skips the diagnosis agent, `notify=off` silences push notifications, `off` ignores the job.
+Set in the job comment: `sbatch --comment=mdwatch:stall=30 ...` emits STALLED when nothing under the workdir or the job's output changed for 30 minutes. If the program writes outside the submit directory, add `watch=PATH`, or the job is falsely reported STALLED. `agent=off` skips the diagnosis agent, `notify=off` silences push notifications, `off` ignores the job. Combine options with commas.
+
+- `walltime_warn=off` (or `=PCT`) for jobs that stop themselves before the limit, such as chained segments with a LAMMPS `timer timeout`: every segment would otherwise raise a meaningless NEAR_TIMEOUT. A real overrun still ends as TIMEOUT.
+- `pend_warn=HOURS` emits PENDING_TOO_LONG once when a job has been eligible but pending that long; time waiting on a dependency or `--begin` does not count. The event carries SLURM's pending `reason` (e.g. `ReqNodeNotAvail`): use it on charged or multi-node jobs that may never start.
 
 ## Failure diagnosis (optional)
 

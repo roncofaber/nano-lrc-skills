@@ -1,6 +1,6 @@
 #!/bin/bash
 set -u
-export EXCLUDE_NODES_FILE=
+export EXCLUDE_NODES_FILE= LRC_CONFIG=/dev/null COMODINO_ENV_BIN=/env/bin
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -81,8 +81,11 @@ out="$("$repo/check.sh" "$root")"
 grep -q "scripts/tool.sh: no '# usage:' header line" <<< "$out"; check "script without usage rejected" "$?" "0"
 grep -q "scripts/tool.sh: -h does not print the usage" <<< "$out"; check "script without -h rejected" "$?" "0"
 grep -q "scripts/tool.sh is not mentioned in SKILL.md" <<< "$out"; check "unlisted script rejected" "$?" "0"
-cp "$repo/skills/lrc-cluster/scripts/partitions.sh" "$root/skills/lrc-good/scripts/tool.sh"
-echo 'Run `bash scripts/tool.sh`.' >> "$root/skills/lrc-good/SKILL.md"
+printf '#!/bin/bash\n# Does a thing.\n# usage: lrc-tool\n[[ ${1:-} == -h ]] && { echo "usage: lrc-tool"; exit 0; }\n' > "$root/skills/lrc-good/scripts/tool.sh"
+chmod +x "$root/skills/lrc-good/scripts/tool.sh"
+echo 'Run `lrc-tool` (`scripts/tool.sh`).' >> "$root/skills/lrc-good/SKILL.md"
+"$repo/check.sh" "$root" | grep -q "scripts/tool.sh has no command in bin/"; check "script without a bin command rejected" "$?" "0"
+mkdir -p "$root/bin" && ln -s ../skills/lrc-good/scripts/tool.sh "$root/bin/lrc-tool"
 "$repo/check.sh" "$root" >/dev/null; check "conforming script passes" "$?" "0"
 
 # submit_chain.sh
@@ -91,6 +94,21 @@ fake="$tmp/fakebin" camp="$tmp/scratch/06_kbr_pt111_f"
 mkdir -p "$fake" "$camp/03_interface/03_br_pt111/r01/01_prepare" "$camp/03_interface/03_br_pt111/r02/03_walker_starts/w07" \
     "$camp/02_bulk/09_kbr_40pairs/r01/02_observe" "$camp/03_interface/03_br_pt111/r01/01_prepare/w01"
 printf '#!/bin/bash\nprintf "%%s\\n" "$@"\n' > "$fake/sbatch"; chmod +x "$fake/sbatch"
+# partition discovery: associations (etna also has a second account) and per-partition cores
+cat > "$fake/sacctmgr" <<'SH'
+#!/bin/bash
+printf '%s\n' 'etna|etna|normal' 'etna|nano|normal' 'etna_bigmem|nano|normal' 'etna_c40|nano|normal' 'dirac1|dirac1|normal' \
+    'lr6|ac_nanotheory|lr6_lowprio,lr_debug,lr_normal' 'ood_inter|nano|lr_interactive'
+SH
+cat > "$fake/sinfo" <<'SH'
+#!/bin/bash
+if [[ "$*" == *"%P %c"* ]]; then
+    printf '%s\n' 'etna* 24' 'etna_bigmem 32' 'etna_c40 40' 'dirac1 24' 'lr6 32+' 'lr6 40' 'ood_inter 16+' 'other 64'
+    exit 0
+fi
+[[ -x "${0%/*}/sinfo.nodes" ]] && exec "${0%/*}/sinfo.nodes" "$@"
+SH
+chmod +x "$fake/sacctmgr" "$fake/sinfo"
 submit() { PATH="$fake:$PATH" bash "$sub" "$@"; }
 out="$(submit "$camp/03_interface/03_br_pt111/r01/01_prepare")"
 grep -qx -- "--job-name=06i-brpt111-p01" <<< "$out"; check "bundle job name" "$?" "0"
@@ -113,7 +131,7 @@ ssubmit() { PATH="$fake:$PATH" bash "$suite_sub" "$@"; }
 out="$(ssubmit "$suite" metadynamics)"
 grep -qx -- "--job-name=06i-brpt111-m" <<< "$out"; check "suite job name" "$?" "0"
 grep -qx -- "--nodes=3" <<< "$out"; check "suite one node per walker" "$?" "0"
-grep -qx -- "--account=nano" <<< "$out"; check "suite etna account" "$?" "0"
+grep -qx -- "--account=nano" <<< "$out"; check "suite etna prefers the site account" "$?" "0"
 grep -q "SUITE=$suite,STAGE=metadynamics,CODE=$camp/99_jobs/comodino" <<< "$out"; check "suite exports" "$?" "0"
 grep -qx -- "--ntasks-per-node=24" <<< "$out"; check "suite etna 24 cores" "$?" "0"
 out="$(ssubmit "$suite" wall_ramp dirac1)"
@@ -132,13 +150,16 @@ grep -qx -- "--job-name=06i-brpt111-wwm" <<< "$out"; check "stage list job name"
 ssubmit "$suite" wall_ramp,production >/dev/null 2>&1; check "unknown stage in list rejected" "$?" "2"
 grep -q 'for stage in ${STAGE//,/ }' "$repo/workflows/comodino-metadynamics/assets/suite_stage.sbatch"; check "suite job runs the stage list in order" "$?" "0"
 ssubmit "$suite" production >/dev/null 2>&1; check "unknown suite stage rejected" "$?" "2"
-ssubmit "$suite" metadynamics lr6 >/dev/null 2>&1; check "unsupported partition rejected" "$?" "2"
+ssubmit "$suite" metadynamics lr6 >/dev/null 2>&1; check "charged partition rejected" "$?" "2"
+out="$(LRC_ALLOW_CHARGED=1 ssubmit "$suite" metadynamics lr6)"
+grep -qx -- "--qos=lr_normal" <<< "$out"; check "approved charged partition gets its account QOS" "$?" "0"
+COMODINO_ENV_BIN= ssubmit "$suite" metadynamics >/dev/null 2>&1; check "suite without an env bin rejected" "$?" "2"
 printf '{"schema_version": 1, "walkers": ["w01"]}' > "$suite/suite.json"
 ssubmit "$suite" metadynamics >/dev/null 2>&1; check "schema 1 suite rejected" "$?" "1"
 
 # node_window.sh
 window="$repo/skills/lrc-nodes/scripts/node_window.sh"
-cat > "$fake/sinfo" <<'SH'
+cat > "$fake/sinfo.nodes" <<'SH'
 #!/bin/bash
 for a in "$@"; do [[ $prev == -p ]] && part=$a; prev=$a; done
 case $part in
@@ -146,7 +167,7 @@ case $part in
     big) printf 'b1 idle\nb2 idle\n' ;;
 esac
 SH
-chmod +x "$fake/sinfo"
+chmod +x "$fake/sinfo.nodes"
 nwin() { PATH="$fake:$PATH" bash "$window" "$@"; }
 out="$(nwin -n 3 -p big,etna -i 1 -t 0 2>/dev/null)"; rc=$?
 check "window opens" "$rc" "0"
@@ -170,15 +191,19 @@ nwin -n 2 -p big -q "$tmp/queue" -l "$tmp/q.log" -i 0 -t 5 >/dev/null
 grep -q "EXIT 1 false" "$tmp/q.log"; check "failed queue command logged" "$?" "0"
 
 # partitions.sh
-part="$repo/skills/lrc-cluster/scripts/partitions.sh"
-check "etna cores" "$(bash "$part" etna)" "etna nano 24"
-check "bigmem cores" "$(bash "$part" etna_bigmem)" "etna_bigmem nano 32"
-check "c40 cores" "$(bash "$part" etna_c40)" "etna_c40 nano 40"
-check "dirac1 account" "$(bash "$part" dirac1)" "dirac1 dirac1 24"
-bash "$part" lr6 >/dev/null 2>&1; check "unknown partition rejected" "$?" "2"
+part() { PATH="$fake:$PATH" bash "$repo/skills/lrc-cluster/scripts/partitions.sh" "$@"; }
+check "uncharged partitions with preferred account" "$(part | tr '\n' ' ')" "dirac1 dirac1 24 etna nano 24 etna_bigmem nano 32 etna_c40 nano 40 "
+check "charged partition: smallest node, account QOS" "$(part -a -l lr6)" "lr6 ac_nanotheory 32 lr_normal yes"
+part lr6 >/dev/null 2>&1; check "charged partition needs -a" "$?" "2"
+part other >/dev/null 2>&1; check "partition without association rejected" "$?" "2"
+printf 'LRC_DEFAULT_PARTITION=etna_c40\n' > "$tmp/user.conf"
+out="$(LRC_CONFIG="$tmp/user.conf" submit "$camp/03_interface/03_br_pt111/r01/01_prepare")"
+grep -qx -- "--partition=etna_c40" <<< "$out"; check "user config overrides site defaults" "$?" "0"
+out="$(LRC_CONFIG="$tmp/user.conf" LRC_DEFAULT_PARTITION=dirac1 submit "$camp/03_interface/03_br_pt111/r01/01_prepare")"
+grep -qx -- "--partition=dirac1" <<< "$out"; check "environment overrides user config" "$?" "0"
 
 # templates take ranks from the allocation
-for f in skills/lrc-cluster/assets/etna_cpu.sbatch workflows/comodino-chains/assets/comodino_chain.sbatch; do
+for f in skills/lrc-cluster/assets/mpi_cpu.sbatch workflows/comodino-chains/assets/comodino_chain.sbatch; do
     grep -qE '^#SBATCH --ntasks=' "$repo/$f"; check "$f has no fixed --ntasks" "$?" "1"
     grep -q 'SLURM_CPUS_ON_NODE' "$repo/$f"; check "$f derives ranks from the allocation" "$?" "0"
 done
@@ -198,6 +223,7 @@ mkdir -p "$src" "$home"
 cp "$repo/install.sh" "$src/"
 skill "$src" skills/lrc-one
 skill "$src" workflows/flow-two
+mkdir -p "$src/bin" && touch "$src/skills/lrc-one/tool.sh" && ln -s ../skills/lrc-one/tool.sh "$src/bin/lrc-one-tool"
 chmod -R a-w "$src"
 HOME="$home" "$src/install.sh" >/dev/null; check "install succeeds from read-only checkout" "$?" "0"
 chmod -R u+w "$src"
@@ -206,8 +232,9 @@ for t in .claude/skills .agents/skills; do
     check "links flow-two into $t" "$(readlink "$home/$t/flow-two")" "$src/workflows/flow-two"
 done
 
+check "links commands into ~/.local/bin" "$(readlink "$home/.local/bin/lrc-one-tool")" "$src/bin/lrc-one-tool"
 HOME="$home" "$src/install.sh" --check >/dev/null; check "check clean after install" "$?" "0"
-check "second run is silent" "$(HOME="$home" "$src/install.sh")" ""
+check "second run is silent" "$(HOME="$home" PATH="$home/.local/bin:$PATH" "$src/install.sh")" ""
 
 mkdir -p "$home/.claude/skills/lrc-mine"
 ln -s /elsewhere "$home/.agents/skills/lrc-mine"
@@ -229,7 +256,7 @@ check "deleted skill link removed" "$(test -L "$home/.agents/skills/flow-two"; e
 HOME="$home" "$src/install.sh" --bogus >/dev/null 2>&1; check "unknown option rejected" "$?" "2"
 check "unknown option installs nothing" "$(ls "$home/.claude/skills" | sort | tr '\n' ' ')" "lrc-mine lrc-one "
 HOME="$home" "$src/install.sh" --uninstall >/dev/null; check "uninstall succeeds" "$?" "0"
-check "uninstall removes own links" "$(test -L "$home/.claude/skills/lrc-one"; echo $?)" "1"
+check "uninstall removes own links" "$(test -L "$home/.claude/skills/lrc-one"; echo $?)$(test -L "$home/.local/bin/lrc-one-tool"; echo $?)" "11"
 check "uninstall keeps own directory" "$(test -d "$home/.claude/skills/lrc-mine"; echo $?)" "0"
 check "uninstall keeps foreign link" "$(readlink "$home/.agents/skills/lrc-mine")" "/elsewhere"
 
@@ -243,12 +270,14 @@ EXCLUDE_NODES_FILE="$tmp/nope" bash "$ex" >/dev/null 2>&1; check "unreadable exc
 # xbatch.sh
 xb="$repo/skills/lrc-cluster/scripts/xbatch.sh"
 out="$(PATH="$fake:$PATH" EXCLUDE_NODES_FILE="$tmp/excluded.dat" bash "$xb" -p etna job.sbatch)"
-check "xbatch adds the exclude list first" "$out" "$(printf -- '--exclude=n0001.etna0,n0068.etna0,n0214.etna0\n-p\netna\njob.sbatch')"
+check "xbatch adds the exclude list first" "$out" "$(printf -- '--exclude=n0001.etna0,n0068.etna0,n0214.etna0\n--account=nano\n--qos=normal\n-p\netna\njob.sbatch')"
 check "xbatch without a list is plain sbatch" "$(PATH="$fake:$PATH" bash "$xb" job.sbatch)" "job.sbatch"
+check "xbatch fills account and QOS of -p" "$(PATH="$fake:$PATH" bash "$xb" --parsable -p etna_c40 job.sbatch -p x | tr '\n' ' ')" "--account=nano --qos=normal --parsable -p etna_c40 job.sbatch -p x "
+PATH="$fake:$PATH" bash "$xb" -p lr6 job.sbatch >/dev/null 2>&1; check "xbatch refuses an unapproved charged partition" "$?" "2"
 PATH="$fake:$PATH" EXCLUDE_NODES_FILE="$tmp/nope" bash "$xb" job.sbatch >/dev/null 2>&1; check "xbatch unreadable list rejected" "$?" "2"
 
 # free_nodes.sh
-cat > "$fake/sinfo" <<'SH'
+cat > "$fake/sinfo.nodes" <<'SH'
 #!/bin/bash
 for a in "$@"; do [[ ${prev:-} == -p ]] && part=$a; prev=$a; done
 case $part in
@@ -257,12 +286,22 @@ case $part in
 esac
 SH
 printf '#!/bin/bash\n[[ "$*" == *etna_gpu* ]] || printf "1\\n2\\n"\n' > "$fake/squeue"
-chmod +x "$fake/sinfo" "$fake/squeue"
+chmod +x "$fake/sinfo.nodes" "$fake/squeue"
 fn="$repo/skills/lrc-nodes/scripts/free_nodes.sh"
 check "free_nodes counts exact idle" "$(PATH="$fake:$PATH" bash "$fn" etna)" "etna idle=2 alloc=1 mixed=0 unavailable=2 total=5 pending_jobs=2"
 printf 'n2\n' > "$tmp/excl1"
 check "free_nodes drops excluded nodes" "$(PATH="$fake:$PATH" EXCLUDE_NODES_FILE="$tmp/excl1" bash "$fn" etna)" "etna idle=1 alloc=1 mixed=0 unavailable=3 total=5 pending_jobs=2"
+check "free_nodes table" "$(PATH="$fake:$PATH" bash "$fn" -t etna | awk '{print $1, $2, $8}' | tr '\n' ' ')" "PARTITION IDLE FREE_GPUS etna 2  "
 check "free_nodes free GPUs" "$(PATH="$fake:$PATH" bash "$fn" etna_gpu)" "etna_gpu idle=1 alloc=0 mixed=1 unavailable=1 total=3 pending_jobs=0 free_gpus=V100:3"
+
+# jobs.sh
+mkdir -p "$tmp/proj/a" "$tmp/projx"
+cat > "$fake/squeue" <<SH
+#!/bin/bash
+printf '%s\n' "11|RUNNING|etna|1:00|n1|$tmp/proj" "12|PENDING|etna|0:00|(Dependency)|$tmp/proj/a" "13|RUNNING|etna|1:00|n2|$tmp/projx"
+SH
+chmod +x "$fake/squeue"
+check "jobs under a folder only" "$(cd "$tmp/proj" && PATH="$fake:$PATH" bash "$repo/skills/lrc-cluster/scripts/jobs.sh" | tr '\n' ' ')" "11 RUNNING etna 1:00 n1 . 12 PENDING etna 0:00 (Dependency) a "
 
 # node_bench.sh report
 nb="$tmp/nb" && mkdir -p "$nb"

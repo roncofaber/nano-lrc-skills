@@ -18,14 +18,14 @@ Each preparation or sampling bundle runs as one sbatch job through `python -m co
 
 ## Submitting
 
-With [scripts/submit_chain.sh](scripts/submit_chain.sh) and [assets/comodino_chain.sbatch](assets/comodino_chain.sbatch) copied into `CAMPAIGN/99_jobs`, from there (`-h` prints the usage):
+From `CAMPAIGN/99_jobs`, with `comodino-submit-chain` ([scripts/submit_chain.sh](scripts/submit_chain.sh), which submits [assets/comodino_chain.sbatch](assets/comodino_chain.sbatch); `-h` prints the usage):
 
 ```bash
-bash submit_chain.sh BUNDLE [START_STAGE [PARTITION]] [sbatch options]
+comodino-submit-chain BUNDLE [START_STAGE [PARTITION]] [sbatch options]
 ```
 
-- Excluded nodes (`lrc-nodes`) are skipped. Pick a partition with idle nodes now (`lrc-nodes`). The job takes the whole node and writes its launcher (`RECORDS/launcher.JOBID.json`) from the allocation, so never write a fixed `-np`. If the runner prints `IDLE CORES`, ranks fell short of the allocation: fix that.
-- The job gets a short name (e.g. `06i-brpt111-p01`), the pinned `CODE=99_jobs/comodino` and `--comment=mdwatch:stall=30,watch=BUNDLE`, so `lrc-mdwatch` watches where LAMMPS writes.
+- Excluded nodes (`lrc-nodes`) are skipped. Pick a partition with idle nodes now (`lrc-free-nodes`); account, QOS and cores come from `lrc-partitions`, and charged partitions are refused unless the user approved them (`LRC_ALLOW_CHARGED=1`). The job takes the whole node and writes its launcher (`RECORDS/launcher.JOBID.json`) from the allocation, so never write a fixed `-np`. If the runner prints `IDLE CORES`, ranks fell short of the allocation: fix that.
+- The job gets a short name (e.g. `06i-brpt111-p01`), the pinned `CODE=99_jobs/comodino`, `ENV_BIN` and `MODULE` (`LRC_LAMMPS_MODULE` unless set) and `--comment=mdwatch:stall=30,watch=BUNDLE`, so `lrc-mdwatch` watches where LAMMPS writes.
 - A stage may continue on another partition; comodino records the rank-count change.
 - A passed continuation review is not physical acceptance: a finished chain reports `physical_acceptance="inconclusive"` until the scientific review.
 
@@ -38,5 +38,5 @@ bash submit_chain.sh BUNDLE [START_STAGE [PARTITION]] [sbatch options]
 ## Walker starts for interface metadynamics
 
 - Generate distinct starts from the accepted interface preparation with `python -m comodino.md.sampling.branches generate` (CoMoDInO `docs/workflows/walker_starts.md`): branches in `rNN/NN_walker_starts/wNN`, records in `rNN/records/NN_walker_starts/wNN/`. The count, duration (default 200 ps) and start frames (`"frames": "spaced"` from the accepted production, or its final state) are the user's decision.
-- Give each branch its own policy, authorization and `--check-only`, then its own single-node job, all running concurrently on whatever nodes are free: `bash submit_chain.sh rNN/NN_walker_starts/wNN nvt_sample [PARTITION]`.
+- Give each branch its own policy, authorization and `--check-only`, then its own single-node job, all running concurrently on whatever nodes are free: `comodino-submit-chain rNN/NN_walker_starts/wNN nvt_sample [PARTITION]`.
 - After the branches finish: interface analysis and `comodino campaign accept` per branch, then `branches spread` once for the set. The suite itself (`comodino-metadynamics`) needs a common start for all walkers, unlike the branches.

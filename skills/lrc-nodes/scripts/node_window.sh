@@ -1,7 +1,7 @@
 #!/bin/bash
 # Wait until N usable idle nodes are free in one partition, then print the partition and node list.
-# usage: node_window.sh -n N [-p PART[,PART...]] [-x EXCLUDE_FILE] [-q QUEUE_FILE] [-i SECONDS] [-t SECONDS] [-l LOGFILE]
-# Defaults: -p etna,etna_bigmem,etna_c40 -i 300 -t 172800, readings to stderr (or -l LOGFILE). Counts only nodes in the exact "idle"
+# usage: lrc-node-window -n N -p PART[,PART...] [-x EXCLUDE_FILE] [-q QUEUE_FILE] [-i SECONDS] [-t SECONDS] [-l LOGFILE]
+# Defaults: -i 300 -t 172800, readings to stderr (or -l LOGFILE); -x replaces the excluded-nodes list. Counts only nodes in the exact "idle"
 # state ("idle*", "idle~" and the like are not usable), expands node lists before removing excluded nodes, and
 # writes one timestamped line per reading so a stopped watcher is visible in its log. When a window opens it prints
 # only "WINDOW PART n1,n2,..." on stdout (and logs it) and exits 0; it exits 124 on timeout.
@@ -9,7 +9,7 @@
 # removes it, logs "RUN cmd", its output and "EXIT rc cmd", and keeps watching until the queue is empty (exit 0).
 set -euo pipefail
 [[ ${1:-} == -h || ${1:-} == --help ]] && { sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; exit 0; }
-need="" parts=etna,etna_bigmem,etna_c40 exclude_file="" queue="" interval=300 timeout=172800 log=/dev/stderr
+need="" parts="" exclude_file="" queue="" interval=300 timeout=172800 log=/dev/stderr
 while getopts "n:p:x:q:i:t:l:" opt; do
     case $opt in
         n) need=$OPTARG ;; p) parts=$OPTARG ;; x) exclude_file=$OPTARG ;; q) queue=$OPTARG ;;
@@ -17,22 +17,13 @@ while getopts "n:p:x:q:i:t:l:" opt; do
         *) sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
     esac
 done
-[[ $need =~ ^[1-9][0-9]*$ ]] || { sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+[[ $need =~ ^[1-9][0-9]*$ && -n $parts ]] || { sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0" >&2; exit 2; }
 
-lrc_cluster_script() {
-    local dir c
-    dir=$(dirname "$(readlink -f "$0")")
-    for c in "$dir/$1" "$dir/../../lrc-cluster/scripts/$1" "$dir/../../../skills/lrc-cluster/scripts/$1" \
-            "$HOME/.agents/skills/lrc-cluster/scripts/$1" "$HOME/.claude/skills/lrc-cluster/scripts/$1"; do
-        [[ -f $c ]] && { echo "$c"; return 0; }
-    done
-    echo "$1 (lrc-cluster skill) not found; install the shared skills" >&2
-    return 2
-}
-helper=$(lrc_cluster_script excluded_nodes.sh) || exit 2
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../../../lib/lrc.sh"
 [[ -n $exclude_file ]] && export EXCLUDE_NODES_FILE=$exclude_file
 declare -A excluded=()
-for node in $(bash "$helper" | tr ',' ' '); do excluded[$node]=1; done
+nodes=$(lrc_excluded_nodes) || exit 2
+for node in ${nodes//,/ }; do excluded[$node]=1; done
 
 log_line() { echo "$(date +%FT%T) $1" >> "$log"; }
 

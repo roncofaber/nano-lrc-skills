@@ -1,6 +1,6 @@
 #!/bin/bash
-# Checks the cluster facts the skills state against live Lawrencium: partition cores and accounts
-# (lrc-cluster scripts/partitions.sh), GPU nodes, every lammps module the skills name, the Lmod default, group paths,
+# Checks the cluster facts the skills state against live Lawrencium: partition cores and accounts in the lrc-cluster
+# table (against lrc-partitions), the paths in etc/site.conf, GPU nodes, every lammps module the skills name, the Lmod default, group paths,
 # the Berkelium admission rules the berkelium skill states, and the age of measured reference rates. Run on an LRC login node as a nano member, e.g. monthly from a timer.
 # usage: tests/site.sh
 # Prints "ok", "DRIFT" (a skill states something false: fix the skill) or "STALE" (re-measure) lines; exits 1 on DRIFT.
@@ -14,11 +14,12 @@ expect() { if [[ "$2" == "$3" ]]; then ok "$1"; else bad "$1: skills say [$3], c
 
 expect "SLURM version" "$(sinfo --version | grep -oE '[0-9]+\.[0-9]+' | head -1)" "$(grep -oE 'SLURM [0-9]+\.[0-9]+' "$repo/skills/lrc-cluster/SKILL.md" | cut -d' ' -f2)"
 
-assoc=$(sacctmgr -nP show assoc user="$USER" format=account,partition)
+# the partition table of lrc-cluster against live discovery (lrc-partitions)
+live=$(bash "$repo/skills/lrc-cluster/scripts/partitions.sh" -a)
 while read -r part account cores; do
-    expect "$part cores per node" "$(sinfo -h -p "$part" -o %c | sort -u | tr '\n' ' ' | sed 's/ $//')" "$cores"
-    grep -qx "$account|$part" <<< "$assoc" && ok "$part accepts account $account" || bad "$part: no $account association for $USER"
-done < <(bash "$repo/skills/lrc-cluster/scripts/partitions.sh")
+    expect "$part account and cores" "$(awk -v p="$part" '$1 == p {print $2, $3}' <<< "$live")" "$account $cores"
+done < <(awk -F'|' '$2 ~ /`[a-z0-9_]+`/ && $3 ~ /`[a-z0-9_]+`/ && $4 ~ /[0-9]/ {
+        gsub(/[` ]/, "", $2); gsub(/[` ]/, "", $3); gsub(/ /, "", $4); print $2, $3, $4 }' "$repo/skills/lrc-cluster/SKILL.md")
 
 expect "etna_gpu V100 nodes have 2 GPUs" "$(sinfo -h -N -p etna_gpu -o %G | grep V100 | sort -u)" "gpu:V100:2"
 expect "QOS normal allows 1000 submitted jobs" "$(sacctmgr -nP show qos normal format=maxsubmitpu)" "1000"
@@ -32,10 +33,12 @@ available=$(module -t avail lammps 2>&1)
 for mod in $(grep -rhoE 'lammps/(old/)?[0-9]{8}[a-z0-9]*-[a-z0-9]+' "$repo"/skills "$repo"/workflows --include='*.md' | sort -u); do
     grep -qx "$mod" <<< "$available" && ok "module $mod exists" || bad "module $mod no longer exists"
 done
+grep -qx "$(sed -n 's/^LRC_LAMMPS_MODULE=//p' "$repo/etc/site.conf")" <<< "$available" && ok "site.conf LAMMPS module exists" || bad "site.conf LRC_LAMMPS_MODULE no longer exists"
 module show lammps >/dev/null 2>&1 && bad "a bare 'module load lammps' now resolves; lrc-lammps says it has no default" || ok "bare lammps module has no default"
 
-for path in /global/home/groups-sw/nano/modulefiles/rocky-8.x86_64 /global/home/groups-sw/nano/software/rocky-8.x86_64 \
-        /global/home/groups/nano/share/agent-skills/install.sh /global/home/groups/nano/share/excluded_nodes \
+source "$repo/lib/lrc.sh"
+for path in "$LRC_EXCLUDE_NODES_FILE" /global/home/groups-sw/nano/modulefiles/rocky-8.x86_64 /global/home/groups-sw/nano/software/rocky-8.x86_64 \
+        /global/home/groups/nano/share/agent-skills/install.sh \
         /global/home/groups/nano/share/mdwatch/bin/mdwatch \
         /global/home/groups/nano/share/mdwatch/examples/opencode-agent.sh; do
     [[ -e $path ]] && ok "exists $path" || bad "missing $path"

@@ -1,8 +1,8 @@
 #!/bin/bash
 # Berkelium MCP calls without an MCP client: cluster rules and manifest validation (no auth needed).
-# usage: bk.sh rules                 current admission rules, GPU fleet and storage classes (markdown)
-#        bk.sh validate FILE|-       validate a (multi-document) manifest against the admission rules
-#        bk.sh ping                  check that the MCP endpoint answers
+# usage: bk-mcp rules                 current admission rules, GPU fleet and storage classes (markdown)
+#        bk-mcp validate FILE|-       validate a (multi-document) manifest against the admission rules
+#        bk-mcp ping                  check that the MCP endpoint answers
 # BK_MCP_URL overrides the endpoint (default https://berkelium.scs.lbl.gov/mcp). Needs curl and jq.
 set -euo pipefail
 url="${BK_MCP_URL:-https://berkelium.scs.lbl.gov/mcp}"
@@ -15,9 +15,9 @@ rpc() {
 }
 
 start_session() {
-    local init='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"bk.sh","version":"1"}}}'
+    local init='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"bk-mcp","version":"1"}}}'
     session="$(rpc -D - -o /dev/null -d "$init" | tr -d '\r' | sed -n 's/^[Mm]cp-[Ss]ession-[Ii]d: //p')"
-    [[ -n "$session" ]] || { echo "bk.sh: no MCP session from $url" >&2; exit 1; }
+    [[ -n "$session" ]] || { echo "bk-mcp: no MCP session from $url" >&2; exit 1; }
     rpc -o /dev/null -d '{"jsonrpc":"2.0","method":"notifications/initialized"}'
 }
 

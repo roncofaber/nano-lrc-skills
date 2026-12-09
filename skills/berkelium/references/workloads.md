@@ -1,6 +1,6 @@
 # Berkelium workloads
 
-Sources: https://berkelium.scs.lbl.gov/docs (workloads, storage, networking, tutorials) and the MCP `get_cluster_rules_and_specs` output (read 2026-11-12). The fleet and rules change: `bk.sh rules` (this skill's `scripts/`) is authoritative.
+Sources: https://berkelium.scs.lbl.gov/docs (workloads, storage, networking, tutorials) and the MCP `get_cluster_rules_and_specs` output (read 2026-11-12). The fleet and rules change: `bk-mcp rules` is authoritative.
 
 ## SLURM to Kubernetes
 

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Throughput from LAMMPS logs, for benchmarks and --time sizing: the last run of each log.
-# usage: lammps_perf.sh LOG...
+# usage: lrc-lammps-perf LOG...
 # Output, one line per log: LOG PROCS STEPS LOOP_SECONDS STEPS_PER_S NS_PER_DAY (ns/day is blank for lj units).
 set -euo pipefail
 [[ ${1:-} == -h || ${1:-} == --help ]] && { sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; exit 0; }

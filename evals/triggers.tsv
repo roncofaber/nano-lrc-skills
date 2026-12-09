@@ -20,3 +20,6 @@ berkelium	Run this PyTorch training on an H100 on Berkelium.
 berkelium	kubectl says unknown command "oidc-login" with the kubeconfig from the Berkelium portal.
 berkelium	Should this vLLM server run on Lawrencium or on the lab Kubernetes cluster?
 lrc-cluster	ssh to lrc-login.lbl.gov says Too many authentication failures before it asks for my OTP.
+lrc-mdwatch	Every 3-day segment of my restart chain raises a NEAR_TIMEOUT push I don't need. Can I turn that off per job?
+lrc-mdwatch	Tell me if my lr6 job is still pending in ReqNodeNotAvail after 12 hours, without me polling squeue.
+lrc-cluster	Which of my running jobs belong to this project folder?

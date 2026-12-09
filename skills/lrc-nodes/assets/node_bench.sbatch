@@ -1,7 +1,5 @@
 #!/bin/bash
 #SBATCH --job-name=nodebench
-#SBATCH --account=nano
-#SBATCH --qos=normal
 #SBATCH --exclusive
 #SBATCH --nodes=1
 #SBATCH --cpus-per-task=1
@@ -9,14 +7,14 @@
 #SBATCH --output=nodebench-%N-%j.out
 
 # One-minute compute benchmark of one node: a node can pass SLURM, scratch and SMT checks and still run MD much slower.
-# Submit with scripts/node_bench.sh submit PARTITION SUSPECT GOOD, or by hand, one job per node (A/B):
-#   sbatch -p PART -w SUSPECT node_bench.sbatch
-#   sbatch -p PART -w GOOD node_bench.sbatch
+# Submit with lrc-node-bench submit PARTITION SUSPECT GOOD, or by hand, one job per node (A/B):
+#   sbatch -p PART -A ACCOUNT --export=ALL,MODULE=MOD -w SUSPECT node_bench.sbatch
+#   sbatch -p PART -A ACCOUNT --export=ALL,MODULE=MOD -w GOOD node_bench.sbatch
 # Prints "NODEBENCH node partition ranks timesteps/s". A node more than about 25% below the good node is degraded.
 # Reference rates (2026-10): etna 24 ranks ~10000 timesteps/s, etna_bigmem 32 ranks ~12700.
 
 set -euo pipefail
-module load "${MODULE:-lammps/20250722u6-gcc}"
+module load "${MODULE:?set MODULE, e.g. via lrc-node-bench}"
 work=$(mktemp -d "${SLURM_SUBMIT_DIR:-$PWD}/nodebench.XXXXXX")
 cd "$work"
 cat > in.lj <<'EOF'

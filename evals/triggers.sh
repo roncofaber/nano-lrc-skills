@@ -5,14 +5,15 @@
 # usage: evals/triggers.sh [CASES_TSV]
 # SKILL_DIRS (space-separated skill folders) replaces this repo's skills, e.g. SKILL_DIRS="$(echo ~/.agents/skills/*/)"
 # tests an installed set, personal skills included, against your own cases file.
-# Needs skills-ref (see CONTRIBUTING.md) and an agent CLI that answers a prompt on stdout: EVAL_CMD, default
-# "claude -p" (e.g. EVAL_CMD="opencode run" or "codex exec"). Exits 1 if any case fails.
+# Needs skills-ref (see CONTRIBUTING.md) and EVAL_CMD, any agent CLI that answers a prompt on stdout
+# (e.g. EVAL_CMD="opencode run", "codex exec" or "claude -p"). Exits 1 if any case fails.
 set -uo pipefail
 [[ ${1:-} == -h || ${1:-} == --help ]] && { sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; exit 0; }
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cases=${1:-$repo/evals/triggers.tsv}
 command -v skills-ref >/dev/null || { echo "skills-ref not found: install skills-ref, see CONTRIBUTING.md" >&2; exit 2; }
-export EVAL_CMD=${EVAL_CMD:-claude -p}
+[[ -n ${EVAL_CMD:-} ]] || { echo "set EVAL_CMD to an agent CLI that answers a prompt, e.g. EVAL_CMD=\"opencode run\"" >&2; exit 2; }
+export EVAL_CMD
 dirs=(${SKILL_DIRS:-$repo/skills/*/ $repo/workflows/*/})
 export SKILLS_XML="$(skills-ref to-prompt "${dirs[@]}" | grep -v -A1 '^<location>' | grep -v -e '^<location>' -e '^</location>' -e '^--$')"
 export NAMES="$(basename -a "${dirs[@]}" | tr '\n' ' ')"
