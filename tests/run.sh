@@ -1,6 +1,6 @@
 #!/bin/bash
 set -u
-export EXCLUDE_NODES_FILE= LRC_CONFIG=/dev/null COMODINO_ENV_BIN=/env/bin
+export EXCLUDE_NODES_FILE= LRC_PERSONAL_EXCLUDE_FILE= LRC_CONFIG=/dev/null COMODINO_ENV_BIN=/env/bin
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -273,6 +273,30 @@ printf '# bad nodes, who and why\nn0001.etna0, n0068.etna0  # failed 2026-10-01\
 check "excluded list drops comments and blanks" "$(EXCLUDE_NODES_FILE="$tmp/excl_comments" bash "$ex")" "n0001.etna0,n0068.etna0,n0214.etna0"
 check "empty EXCLUDE_NODES_FILE excludes nothing" "$(EXCLUDE_NODES_FILE= bash "$ex")" ""
 EXCLUDE_NODES_FILE="$tmp/nope" bash "$ex" >/dev/null 2>&1; check "unreadable excluded list rejected" "$?" "2"
+
+# personal list adds to the group list; lrc-exclude edits it and updates pending jobs
+check "personal list adds to the group list" "$(EXCLUDE_NODES_FILE="$tmp/excl_comments" LRC_PERSONAL_EXCLUDE_FILE="$tmp/mine" bash -c 'printf "n9.lr6\nn0214.etna0\n" > "$LRC_PERSONAL_EXCLUDE_FILE"; bash "$1"' _ "$ex")" "n0001.etna0,n0068.etna0,n0214.etna0,n9.lr6"
+cat > "$fake/squeue" <<'SH'
+#!/bin/bash
+printf '%s\n' 501 502 502
+SH
+cat > "$fake/scontrol" <<'SH'
+#!/bin/bash
+case "$1 $2" in
+    "show job") [[ ${@: -1} == 501 ]] && echo "JobId=501 ExcNodeList=n1.lr6 Partition=lr6" || echo "JobId=502 ExcNodeList=(null)" ;;
+    "show hostnames") echo "n7.lr6"; echo "n8.lr6" ;;
+    update*) printf '%s\n' "$*" >> "$FAKE_LOG" ;;
+esac
+SH
+chmod +x "$fake/squeue" "$fake/scontrol"
+exc() { PATH="$fake:$PATH" LRC_PERSONAL_EXCLUDE_FILE="$tmp/mine2" FAKE_LOG="$tmp/scontrol.log" bash "$repo/skills/lrc-nodes/scripts/exclude.sh" "$@"; }
+check "lrc-exclude updates each pending job once" "$(exc -m "slow in bench" 'n0[7-8].lr6')" "$(printf 'updated 501\nupdated 502')"
+check "lrc-exclude merges with the job's exclusion" "$(cat "$tmp/scontrol.log")" "$(printf 'update JobId=501 ExcNodeList=n1.lr6,n7.lr6,n8.lr6\nupdate JobId=502 ExcNodeList=n7.lr6,n8.lr6')"
+exc -n n7.lr6 >/dev/null
+check "lrc-exclude records each node once with its reason" "$(grep -c 'slow in bench' "$tmp/mine2") $(wc -l < "$tmp/mine2")" "2 2"
+exc -r n7.lr6
+check "lrc-exclude -r removes a node" "$(exc -l | cut -d' ' -f1)" "n8.lr6"
+rm "$fake/scontrol"
 
 # xbatch.sh
 xb="$repo/skills/lrc-cluster/scripts/xbatch.sh"
