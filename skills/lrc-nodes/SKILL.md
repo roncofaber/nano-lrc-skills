@@ -14,6 +14,7 @@ Commands on PATH (`lrc-cluster`, "Commands"); `-h` prints the usage. They skip t
 | `lrc-free-nodes [-t] [PARTS]` | `free_nodes.sh` | usable idle nodes, other states, pending jobs and free GPUs per partition; `-t` as a table for people |
 | `lrc-node-window -n N -p PARTS ...` | `node_window.sh` | waits for N usable idle nodes of one partition, then runs queued submissions |
 | `lrc-node-bench submit\|report` | `node_bench.sh` | A/B compute benchmark of a suspect node against a good one |
+| `lrc-exclude [-m WHY] NODE...` | `exclude.sh` | adds nodes to your personal excluded list and to the exclusion of your pending jobs; `-r` removes, `-l` lists |
 
 ## Where a job can start now
 
@@ -41,4 +42,5 @@ Let the watcher submit, not the agent: an agent session can die before the windo
 
 - The nano group shares one list, `/global/home/groups/nano/share/excluded_nodes` (`LRC_EXCLUDE_NODES_FILE` in `etc/site.conf`): one node per line with a `#` comment saying who, when and why. Every command here, `lrc-xbatch` and the CoMoDInO submit commands skip those nodes.
 - Add a node only after it failed a job while SLURM reported it healthy, or after `lrc-node-bench` marked it `DEGRADED`, and ask the user first: the list changes every member's jobs. Remove it once a benchmark pair shows it healthy again.
-- `EXCLUDE_NODES_FILE=FILE` uses another list instead; `EXCLUDE_NODES_FILE=` excludes nothing. `lrc-excluded-nodes` prints the list in effect.
+- Your personal list (`LRC_PERSONAL_EXCLUDE_FILE`, default `~/.config/nano-lrc-skills/excluded_nodes`) is added to the group list by every tool. A node you confirmed slow (`DEGRADED`, or a SLOW event you checked) goes there at once with `lrc-exclude -m "WHY" NODE`, which also updates your pending jobs, so queued chain segments avoid it. Adding it to the group list still needs the user.
+- `EXCLUDE_NODES_FILE=FILE` replaces the group list; `EXCLUDE_NODES_FILE=` drops it. `lrc-excluded-nodes` prints the list in effect.

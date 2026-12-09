@@ -20,7 +20,14 @@ lrc_load_config
 
 lrc_die() { echo "$(basename "$0"): $1" >&2; exit "${2:-2}"; }
 
-# The excluded nodes as one comma-separated line (nothing if none).
+# Nodes of a list file, one per line: "#" starts a comment, commas and blanks separate.
+lrc_list_nodes() {
+    [[ -n $1 && -r $1 ]] || return 0
+    sed 's/#.*//' "$1" | tr -s ',\t ' '\n' | grep . || true
+}
+
+# The excluded nodes as one comma-separated line (nothing if none): the group list (or EXCLUDE_NODES_FILE, which
+# replaces it; empty means none) plus your personal list LRC_PERSONAL_EXCLUDE_FILE.
 lrc_excluded_nodes() {
     local file
     if [[ -n ${EXCLUDE_NODES_FILE+set} ]]; then
@@ -28,10 +35,13 @@ lrc_excluded_nodes() {
         [[ -z $file || -r $file ]] || { echo "cannot read EXCLUDE_NODES_FILE=$file" >&2; return 2; }
     else
         file=${LRC_EXCLUDE_NODES_FILE:-}
-        [[ -n $file && -r $file ]] || file=""
     fi
-    [[ -n $file ]] || return 0
-    sed 's/#.*//' "$file" | tr -s ',\n\t ' ',' | sed 's/^,*//; s/,*$//' | grep . || true
+    { lrc_list_nodes "$file"; lrc_list_nodes "${LRC_PERSONAL_EXCLUDE_FILE:-}"; } | awk '!seen[$0]++' | paste -sd, | grep . || true
+}
+
+# Node names of a SLURM hostlist or comma-separated list, one per line.
+lrc_hostnames() {
+    if [[ $1 == *\[* ]]; then scontrol show hostnames "$1"; else tr ',' '\n' <<< "$1" | grep .; fi
 }
 
 # One line per partition you can submit to: PARTITION ACCOUNT CORES QOS CHARGED(yes|no).
