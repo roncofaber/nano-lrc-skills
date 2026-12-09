@@ -233,7 +233,7 @@ collect() {
             continue
         fi
         file=$(file_of "$layer")
-        report=$(bash "$here/node_bench.sh" report "$dir")
+        report=$(bash "$here/node_bench.sh" report "$dir" 2>/dev/null || true)
         line=$(awk -v n="$node" '$1 == n' <<< "$report")
         [[ -z $ref ]] || awk -v r="$ref" '$1 == r {f = 1} END {exit !f}' <<< "$report" || line=""
         pct=$(awk '{print $5}' <<< "$line")

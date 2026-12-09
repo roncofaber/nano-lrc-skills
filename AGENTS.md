@@ -8,7 +8,7 @@ This repo holds agent skills and the command-line tools they use for the nano gr
 bash tests/run.sh && ./check.sh
 ```
 
-Both must pass. After changing any skill `description`, also run `evals/triggers.sh` (one model call per case) and add cases to `evals/triggers.tsv` for a new skill.
+Both must pass. After changing any skill `description`, also run `evals/triggers.sh` (one model call per case) and add cases to `evals/triggers.tsv` for a new skill. After a change to a tool or a skill body is deployed, run `evals/usage.sh` (an agent works each task in `evals/usage.tsv` on the real cluster, with submissions caught, and reports friction) and fix what it reports; add a case for a new tool.
 
 ## Rules that are easy to miss
 

@@ -34,7 +34,9 @@ case ${1:-} in
         done ;;
     report)
         dir=${2:-nodebench}
-        cat "$dir"/nodebench-*.out 2>/dev/null | awk '$1 == "NODEBENCH" && $5 != "" {
+        grep -qs '^NODEBENCH .* [0-9]' "$dir"/nodebench-*.out ||
+            lrc_die "no benchmark results in $dir yet (jobs pending, running or failed: see its nodebench-*.out)" 1
+        cat "$dir"/nodebench-*.out | awk '$1 == "NODEBENCH" && $5 != "" {
                 node[NR] = $2; part[NR] = $3; ranks[NR] = $4; rate[NR] = $5
                 if ($5 > best[$3]) best[$3] = $5
             }
