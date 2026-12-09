@@ -5,3 +5,4 @@ bench-job-nodes	Job 28643241 ran slowly. Benchmark every node it ran on against 
 project-jobs	Which of my jobs belong to /global/scratch/users/roncoroni/18_CIWE/05_revision_round2? Give their states.
 mdwatch-tags	My self-stopping LAMMPS segments trigger a near-timeout warning I do not want, and I want a push if a job pends more than 12 hours. Show the sbatch lines that set this up.
 lammps-engine	Which LAMMPS module should I use on etna, and does it include the ELECTRODE package?
+slow-alert	My LAMMPS production segments on lr6 normally run about 13000 timesteps/s. Set things up so I get alerted if a running job lands on a slow node, and so a finished job tells me if its load was imbalanced. Show the sbatch lines.
