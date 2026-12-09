@@ -7,11 +7,11 @@ compatibility: Requires a Lawrencium (LBL LRC) account in the nano group; SLURM,
 
 # Lawrencium (LRC) for nano members
 
-SLURM 25.05, Rocky 8, Lmod. Follow these conventions unless the user says otherwise. Node counts and health change: check them (`lrc-nodes`) before planning around them.
+SLURM 25.05, Rocky 8, Lmod. Follow these conventions unless told otherwise. Check node counts and health (`lrc-nodes`) before planning around them.
 
 ## Commands
 
-The tools are commands on PATH, linked into `~/.local/bin` by the skills' `install.sh` (each is a script in its skill's `scripts/`); `-h` prints the usage. If `lrc-partitions` is not found, ask the user to rerun `install.sh`.
+The tools are commands on PATH, linked into `~/.local/bin` by the skills' `install.sh`; `-h` prints the usage. Not found: ask the user to rerun `install.sh`.
 
 | Command | Script | Does |
 |---|---|---|
@@ -34,18 +34,16 @@ Site defaults (excluded-nodes list, preferred account, default partition, LAMMPS
 | `es0`, `es1`, `es2` | `ac_nanotheory` | | paid GPUs ([references/software.md](references/software.md)) |
 | anything else (`lr*`, `cf1`, `cm*`, ...) | | | paid or unverified |
 
-- Submitting to a paid or unverified partition needs explicit user confirmation first. `lrc-partitions -a -l` marks charged ones; the tools refuse them unless `LRC_ALLOW_CHARGED=1`, which you set only after the user agreed.
+- A paid or unverified partition needs the user's explicit OK first; a request that merely implies one is not that OK, and without a way to ask, stop and report. `lrc-partitions -a -l` marks charged ones; the tools refuse them unless `LRC_ALLOW_CHARGED=1`, set only after that OK.
 - QOS is `normal` on every free partition. Scripts take accounts, QOS and core counts from `lrc-partitions`, never hard-coded.
 
 ## Submitting
 
-- Start from [assets/mpi_cpu.sbatch](assets/mpi_cpu.sbatch) and pick the partition at submission (`lrc-xbatch -p etna_c40 ...`). It takes whole nodes and runs one bound rank per allocated core, `$(( SLURM_CPUS_ON_NODE * SLURM_NNODES ))`: never hard-code 24. Use fewer ranks only for a measured reason, and record it.
-- Size `--time` from measured throughput.
+- Start from [assets/mpi_cpu.sbatch](assets/mpi_cpu.sbatch) and pick the partition at submission (`lrc-xbatch -p etna_c40 ...`). It takes whole nodes and runs one bound rank per allocated core; size `--time` from measured throughput, `$(( SLURM_CPUS_ON_NODE * SLURM_NNODES ))`: never hard-code 24. Use fewer ranks only for a measured reason, and record it.
 - Submit with `lrc-xbatch` (`lrc-nodes` for the excluded-nodes list). Find a project's jobs with `lrc-jobs DIR`. Never hold `salloc` sessions for real work: they block the session and die with it.
 - One job per configuration: independent rank counts or parameter points are separate jobs or a job array (`sbatch --array`), never a loop or a set of programs inside one allocation. Dependent steps of one calculation go in one job (a chain script).
-- Never sleep-poll `squeue`. Use `mdwatch` if it is on PATH (`lrc-mdwatch`), otherwise check back later.
-- Long-lived project data goes on `/global/scratch/users/$USER/`, not `$HOME`.
-- Record findings in the project's `AGENTS.md`.
+- Never sleep-poll `squeue`: use `mdwatch` (`lrc-mdwatch`) if on PATH, else check back later.
+- Project data goes on `/global/scratch/users/$USER/`, not `$HOME`; record findings in the project's `AGENTS.md`.
 - At most 100 jobs pending plus running; never traverse shared filesystems unbounded; find software with `module spider` ([references/agents.md](references/agents.md)).
 
 ## MPI binding is mandatory
