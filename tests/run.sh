@@ -278,7 +278,7 @@ EXCLUDE_NODES_FILE="$tmp/nope" bash "$ex" >/dev/null 2>&1; check "unreadable exc
 check "personal list adds to the group list" "$(EXCLUDE_NODES_FILE="$tmp/excl_comments" LRC_PERSONAL_EXCLUDE_FILE="$tmp/mine" bash -c 'printf "n9.lr6\nn0214.etna0\n" > "$LRC_PERSONAL_EXCLUDE_FILE"; bash "$1"' _ "$ex")" "n0001.etna0,n0068.etna0,n0214.etna0,n9.lr6"
 cat > "$fake/squeue" <<'SH'
 #!/bin/bash
-[[ "$*" == *" -j "* ]] && exit 0
+[[ "$*" == *" -j "* ]] && { [[ -n ${FAKE_PENDING:-} ]] && echo PENDING; exit 0; }
 printf '%s\n' 501 502 502
 SH
 cat > "$fake/scontrol" <<'SH'
@@ -293,7 +293,8 @@ cat > "$fake/sinfo.nodes" <<'SH'
 #!/bin/bash
 if [[ "$*" == *" -n "* ]]; then
     [[ "$*" == *bogus* ]] && exit 0
-    [[ "$*" == *%N* ]] && { n="$*"; n=${n#*-n }; echo "${n%% *}"; } || echo etna
+    n="$*"; n=${n#*-n }; n=${n%% *}
+    case "$*" in *%N*) echo "$n" ;; *%t*) [[ $n == *busy* ]] && echo alloc || echo idle ;; *) echo etna ;; esac
     exit 0
 fi
 printf 'n1.etna0 idle\nn2.etna0 idle*\nn3.etna0 idle\n'
@@ -319,6 +320,10 @@ check "PATH tools see the personal entries" "$(EXCLUDE_NODES_FILE= LRC_PERSONAL_
 sed -i 's/recheck=[0-9-]*/recheck=2020-01-01/' "$tmp/mine2"
 check "recheck plans due entries with an idle reference" "$(exc recheck)" "would recheck personal n8.lr6 on etna against n1.etna0"
 LRC_ALLOW_CHARGED=1 exc recheck -x >/dev/null
+grep -q -- "--deadline=now+30minutes" "$tmp/xstate/rechecks.tsv"; check "recheck jobs carry a deadline" "$?" "0"
+printf '#!/bin/bash\necho "$*" >> "%s"\n' "$tmp/scancel.log" > "$fake/scancel"; chmod +x "$fake/scancel"
+check "pending recheck is cancelled" "$(FAKE_PENDING=1 exc housekeep | grep -c 'did not start') $(wc -l < "$tmp/scancel.log")" "1 1"
+LRC_ALLOW_CHARGED=1 exc recheck -x >/dev/null
 d=$(cut -f4 "$tmp/xstate/rechecks.tsv")
 check "recheck submits once and records it" "$(wc -l < "$tmp/xstate/rechecks.tsv") $(exc recheck | wc -l)" "1 0"
 printf 'NODEBENCH n8.lr6 etna 24 9800\nNODEBENCH n1.etna0 etna 24 10000\n' > "$d/nodebench-x.out"
@@ -330,6 +335,9 @@ printf 'NODEBENCH n3.etna0 etna 24 9900\nNODEBENCH n1.etna0 etna 24 10000\n' > "
 out="$(exc housekeep)"
 grep -q "PROPOSE removing n3.etna0" <<< "$out"; check "healthy shared entry is only proposed" "$?$(grep -c '^n3.etna0' "$tmp/shared")" "01"
 check "proposal shows in list" "$(exc list -d | awk '$2 == "n3.etna0" {print $7}')" "propose-remove"
+exc add -n -m x n5.busy >/dev/null
+sed -i 's/recheck=[0-9-]*/recheck=2020-01-01/' "$tmp/mine2"
+check "busy node is not rechecked" "$(exc recheck | grep busy)" "skip n5.busy: not idle"
 exc add -n -m x n1.bogus >/dev/null 2>&1; check "add refuses a node SLURM does not know" "$?$(grep -c bogus "$tmp/mine2")" "20"
 exc add -n -m x n1.etna0 -d >/dev/null 2>&1; check "add refuses a stray option" "$?$(grep -c '^-' "$tmp/mine2")" "20"
 exc list -x >/dev/null 2>&1; check "list refuses an unknown option" "$?" "2"

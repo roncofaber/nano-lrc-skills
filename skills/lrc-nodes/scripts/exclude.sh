@@ -8,10 +8,13 @@
 #        lrc-exclude apply                        merge every excluded node into your pending jobs' ExcNodeList
 #        lrc-exclude recheck [-x] [NODE...]       plan (or with -x submit) benches of due entries or the given nodes
 #        lrc-exclude housekeep                    collect finished rechecks, then submit due ones (for the timer)
-#        lrc-exclude timer on|off                 daily systemd user timer running housekeep
+#        lrc-exclude timer on|off                 systemd user timer running housekeep every 4 hours
 # -s targets the shared list and needs LRC_EDIT_SHARED=1, set only after the user agreed: it changes every member's
 # jobs. DAYS defaults to LRC_RECHECK_DAYS. After a healthy recheck a personal entry is removed; a shared one is only
-# proposed for removal (status "propose-remove"). A degraded or failed recheck moves the recheck date on.
+# proposed for removal (status "propose-remove"), or removed with LRC_AUTOREMOVE_SHARED=1. A result moves the recheck
+# date on by DAYS, a recheck without a result by one day.
+# A recheck is submitted only while the node and an unlisted reference node of its partition are both idle, with
+# sbatch --deadline=LRC_RECHECK_DEADLINE (default now+30minutes); housekeep cancels recheck jobs still pending.
 # Rechecks run for personal entries, for shared ones only with LRC_RECHECK_SHARED=1, and on charged partitions only
 # with LRC_RECHECK_CHARGED=1 or LRC_ALLOW_CHARGED=1. Housekeeping prints only what it did, for its log.
 set -euo pipefail
@@ -200,6 +203,7 @@ cmd_recheck() {
             echo "skip $node: $part is charged (set LRC_RECHECK_CHARGED=1 to recheck it)"
             continue
         fi
+        [[ $(sinfo -h -N -n "$node" -o %t 2>/dev/null | head -n 1) == idle ]] || { echo "skip $node: not idle"; continue; }
         ref=$(reference_node "$part")
         [[ -n $ref ]] || { echo "skip $node: no idle reference node in $part"; continue; }
         if [[ -z $submit ]]; then
@@ -207,20 +211,31 @@ cmd_recheck() {
             continue
         fi
         dir=$state/rechecks/$(date +%Y%m%dT%H%M%S)_$node
-        jobs=$(LRC_ALLOW_CHARGED=1 bash "$here/node_bench.sh" submit "$part" "$node" "$ref" "$dir" | paste -sd,) || {
+        jobs=$(LRC_ALLOW_CHARGED=1 LRC_BENCH_DEADLINE=${LRC_RECHECK_DEADLINE:-now+30minutes} bash "$here/node_bench.sh" submit "$part" "$node" "$ref" "$dir" | paste -sd,) || {
             echo "recheck $node: submission failed"; continue; }
-        printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$node" "$layer" "$part" "$dir" "$jobs" "$today" >> "$rechecks"
+        printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$node" "$layer" "$part" "$dir" "$jobs" "$today" "$ref" >> "$rechecks"
         echo "recheck $layer $node on $part against $ref: jobs $jobs"
     done
 }
 
 collect() {
-    local node layer part dir jobs date line pct file keep=""
+    local node layer part dir jobs date ref states report line pct file keep=""
     [[ -s $rechecks ]] || return 0
-    while IFS=$'\t' read -r node layer part dir jobs date; do
-        if [[ -n $(squeue -h -j "$jobs" -o %i 2>/dev/null) ]]; then keep+="$node"$'\t'"$layer"$'\t'"$part"$'\t'"$dir"$'\t'"$jobs"$'\t'"$date"$'\n'; continue; fi
+    while IFS=$'\t' read -r node layer part dir jobs date ref; do
+        states=$(squeue -h -j "$jobs" -o %T 2>/dev/null || true)
+        if [[ -n $states ]] && grep -qv '^PENDING$' <<< "$states"; then
+            keep+="$node"$'\t'"$layer"$'\t'"$part"$'\t'"$dir"$'\t'"$jobs"$'\t'"$date"$'\t'"$ref"$'\n'
+            continue
+        fi
+        if [[ -n $states ]]; then
+            scancel "${jobs//,/ }" 2>/dev/null || true
+            echo "recheck of $node did not start; cancelled, retrying at the next pass"
+            continue
+        fi
         file=$(file_of "$layer")
-        line=$(bash "$here/node_bench.sh" report "$dir" | awk -v n="$node" '$1 == n')
+        report=$(bash "$here/node_bench.sh" report "$dir")
+        line=$(awk -v n="$node" '$1 == n' <<< "$report")
+        [[ -z $ref ]] || awk -v r="$ref" '$1 == r {f = 1} END {exit !f}' <<< "$report" || line=""
         pct=$(awk '{print $5}' <<< "$line")
         if [[ -z $line ]]; then
             bump "$file" "$node" 1 && history "$file" recheck-failed "$node" "dir=$dir"
@@ -228,10 +243,10 @@ collect() {
         elif [[ $line == *DEGRADED ]]; then
             bump "$file" "$node" "$days_default" && history "$file" still-degraded "$node" "pct=$pct dir=$dir"
             echo "$node still DEGRADED at $pct% of best; kept until $(date -d "+$days_default days" +%F)"
-        elif [[ $layer == personal ]]; then
+        elif [[ $layer == personal || ${LRC_AUTOREMOVE_SHARED:-} == 1 ]]; then
             drop_node "$file" "$node"
             history "$file" remove "$node" "reason=\"healthy recheck $pct% of best\" dir=$dir"
-            echo "$node healthy at $pct% of best: removed from your list"
+            echo "$node healthy at $pct% of best: removed from the $layer list"
         else
             mkdir -p "$state"
             echo "$node $today healthy $pct% of best ($dir)" >> "$proposals"
@@ -259,7 +274,7 @@ cmd_timer() {
             mkdir -p "${unit%/*}" "$state"
             printf '[Unit]\nDescription=lrc-exclude housekeeping\n\n[Service]\nType=oneshot\nExecStart=%s housekeep\nStandardOutput=append:%s/housekeep.log\nStandardError=append:%s/housekeep.log\n' \
                 "$(readlink -f "$0")" "$state" "$state" > "$unit.service"
-            printf '[Unit]\nDescription=daily lrc-exclude housekeeping\n\n[Timer]\nOnCalendar=daily\nRandomizedDelaySec=1h\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n' > "$unit.timer"
+            printf '[Unit]\nDescription=lrc-exclude housekeeping every 4 hours\n\n[Timer]\nOnCalendar=*-*-* 00/4:00:00\nRandomizedDelaySec=30min\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n' > "$unit.timer"
             systemctl --user daemon-reload && systemctl --user enable --now lrc-exclude-housekeep.timer ;;
         off)
             systemctl --user disable --now lrc-exclude-housekeep.timer 2>/dev/null || true

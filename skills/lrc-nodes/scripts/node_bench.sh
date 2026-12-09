@@ -4,7 +4,8 @@
 # usage: lrc-node-bench submit PARTITION SUSPECTS GOOD [DIR]   one job per suspect plus one for GOOD, outputs in DIR
 #        lrc-node-bench report [DIR]                            one line per benchmarked node, slowest first
 # SUSPECTS is a node, a comma list, a SLURM hostlist, or job:JOBID for the nodes that job ran on (GOOD is skipped).
-# DIR defaults to ./nodebench. submit prints one job ID per line.
+# DIR defaults to ./nodebench. submit prints one job ID per line; LRC_BENCH_DEADLINE (e.g. now+30minutes) is passed as
+# sbatch --deadline, so jobs that cannot start in time are removed.
 # Report lines: NODE PARTITION RANKS TIMESTEPS_PER_S PERCENT_OF_BEST [DEGRADED]. DEGRADED means more than 25% below
 # the best node of the same partition in DIR: add it to your excluded-nodes list. Account and QOS come from
 # lrc-partitions, the LAMMPS module from MODULE or LRC_LAMMPS_MODULE (etc/site.conf).
@@ -28,7 +29,7 @@ case ${1:-} in
         read -r _ account _ qos _ < <(lrc_partition "$part") || exit 2
         mkdir -p "$dir"
         for node in $suspects "$good"; do
-            sbatch --parsable -p "$part" -A "$account" -q "$qos" -w "$node" --chdir="$dir" --output="nodebench-%N-%j.out" \
+            sbatch --parsable ${LRC_BENCH_DEADLINE:+--deadline="$LRC_BENCH_DEADLINE"} -p "$part" -A "$account" -q "$qos" -w "$node" --chdir="$dir" --output="nodebench-%N-%j.out" \
                 --export="ALL,MODULE=${MODULE:-$LRC_LAMMPS_MODULE}" "$here/../assets/node_bench.sbatch"
         done ;;
     report)
