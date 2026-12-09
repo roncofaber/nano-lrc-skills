@@ -24,7 +24,7 @@ Each removal, addition and recheck result is appended to `LIST.history` (`TIME A
 ## Recheck and housekeeping
 
 - An entry is `due` on its recheck date (`LRC_RECHECK_DAYS`, default 30, or `add -d DAYS`).
-- `lrc-exclude recheck` prints the plan; `-x` submits a `lrc-node-bench` pair per due entry against an idle node of the same partition that is on no list. State lives in `${XDG_STATE_HOME:-~/.local/state}/nano-lrc-skills/`.
-- `lrc-exclude housekeep` collects finished rechecks, then submits the due ones. `lrc-exclude timer on` runs it daily as a systemd user timer (log: `housekeep.log` in the state folder).
-- Healthy personal entry: removed and logged. Healthy shared entry: status `propose-remove` and a `PROPOSE` line in the log; removing it needs the user (`LRC_EDIT_SHARED=1 lrc-exclude remove -s -m WHY NODE`). Degraded entry: kept, recheck date moved on. A recheck without a result retries the next day.
+- `lrc-exclude recheck` prints the plan; `-x` submits a `lrc-node-bench` pair per due entry, only while the node and an unlisted reference node of its partition are both `idle`, with `sbatch --deadline=$LRC_RECHECK_DEADLINE` (default `now+30minutes`). A busy node is skipped until a later pass. State lives in `${XDG_STATE_HOME:-~/.local/state}/nano-lrc-skills/`.
+- `lrc-exclude housekeep` cancels recheck jobs still pending, collects finished ones, then submits the due ones. `lrc-exclude timer on` runs it every 4 hours as a systemd user timer (log: `housekeep.log` in the state folder).
+- A result needs both nodes benched. Healthy personal entry: removed and logged. Healthy shared entry: status `propose-remove` and a `PROPOSE` line in the log, or removed and logged with `LRC_AUTOREMOVE_SHARED=1`. Degraded entry: kept, recheck date moved on by `LRC_RECHECK_DAYS`. A recheck without a result retries a day later, so each entry gets at most one bench a day.
 - Shared entries are rechecked only with `LRC_RECHECK_SHARED=1` (the list maintainer's config); charged partitions only with `LRC_RECHECK_CHARGED=1` or `LRC_ALLOW_CHARGED=1`.
