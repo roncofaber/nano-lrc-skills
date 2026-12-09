@@ -186,6 +186,13 @@ check "queue drained exits 0" "$rc" "0"
 check "queue commands run in order with the window" "$(cat "$tmp/q.out")" "$(printf 'first big b1,b2\nsecond')"
 check "queue file emptied" "$(wc -l < "$tmp/queue")" "0"
 grep -q "RUN echo second" "$tmp/q.log"; check "queue command logged" "$?" "0"
+# pidfile: present while running, a second watcher on the same log refused, kill stops it and removes the file
+nwin -n 9 -p big -l "$tmp/pid.log" -i 30 -t 600 >/dev/null & wpid=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do [[ -s "$tmp/pid.log.pid" ]] && break; sleep 0.2; done
+check "pidfile holds the watcher PID" "$(ps -o args= -p "$(cat "$tmp/pid.log.pid" 2>/dev/null)" | grep -c node_window)" "1"
+nwin -n 9 -p big -l "$tmp/pid.log" -i 30 -t 600 >/dev/null 2>&1; check "second watcher on the same log refused" "$?" "2"
+kill "$(cat "$tmp/pid.log.pid")"; wait "$wpid" 2>/dev/null
+check "kill stops the watcher and removes the pidfile" "$(test -e "$tmp/pid.log.pid"; echo $?)" "1"
 printf 'false\n' > "$tmp/queue"
 nwin -n 2 -p big -q "$tmp/queue" -l "$tmp/q.log" -i 0 -t 5 >/dev/null
 grep -q "EXIT 1 false" "$tmp/q.log"; check "failed queue command logged" "$?" "0"

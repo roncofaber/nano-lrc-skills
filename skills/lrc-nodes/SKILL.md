@@ -29,7 +29,7 @@ For a job that needs N nodes of one partition, start the watcher detached instea
 setsid nohup lrc-node-window -n N -p etna,etna_bigmem,etna_c40 -q QUEUE -l LOG > /dev/null 2>&1 &
 ```
 
-`QUEUE` holds one shell command per line; write it before starting the watcher, which exits when the queue is empty. Each time N usable nodes are idle, it runs the first line with `WINDOW_PARTITION` and `WINDOW_NODES` set, removes it and logs its output and exit code. Append lines while it runs; one watcher serves every waiting job in order.
+`QUEUE` holds one shell command per line; write it before starting the watcher, which exits when the queue is empty. Each time N usable nodes are idle, it runs the first line with `WINDOW_PARTITION` and `WINDOW_NODES` set, removes it and logs its output and exit code. Append lines while it runs; one watcher serves every waiting job in order. Its PID is in `LOG.pid` while it runs: stop it with `kill "$(cat LOG.pid)"`, never `pkill -f`, whose pattern also matches your own shell. A second watcher on the same log is refused.
 
 Let the watcher submit, not the agent: an agent session can die before the window opens (`lrc-mdwatch`).
 
