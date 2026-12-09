@@ -9,7 +9,7 @@ compatibility: Requires a Lawrencium (LBL LRC) account in the nano group and acc
 
 CoMoDInO ([github.com/roncofaber/comodino](https://github.com/roncofaber/comodino), private: ask the maintainer for access) owns the recipes, generators, chain runner and campaign layout. Its `docs/workflows/campaign_runbook.md` is the ordered procedure from decisions to analysis, with commands and gates: follow it and do not re-derive the pipeline. Its `skills/comodino/SKILL.md` covers the science. These skills add only the Lawrencium side; [references/comodino.md](references/comodino.md) maps each runbook step to it.
 
-`CHECKOUT` is your comodino clone and `ENV` a Python 3.12 env with editable comodino and mdinterface installs (e.g. `$HOME/miniforge3/envs/mdinterface`). Job scripts take the env's `bin/` from `ENV_BIN`; conda envs have no `bin/activate`, so never source it.
+`CHECKOUT` is your comodino clone and `ENV` a Python 3.12 env with editable comodino and mdinterface installs (e.g. `$HOME/miniforge3/envs/mdinterface`). Job scripts take the env's `bin/` from `ENV_BIN`, which the submit commands fill from `COMODINO_ENV_BIN` in `~/.config/nano-lrc-skills/config`; conda envs have no `bin/activate`, so never source it.
 
 ## Intake and decisions
 
@@ -22,7 +22,7 @@ CoMoDInO ([github.com/roncofaber/comodino](https://github.com/roncofaber/comodin
 ## Layout and tools
 
 - `comodino campaign init CAMPAIGN` creates the campaign; `comodino campaign check CAMPAIGN` must pass before every handoff. Only `AGENTS.md`, `decisions.md` and numbered folders may sit at the root: notes, findings and logs go in `AGENTS.md` sections. Older campaigns keep their layout; never move active runs.
-- Scheduler scripts and `slurm-*.out` logs live in `CAMPAIGN/99_jobs/`; submit from there. Copy the submit scripts and job templates of `comodino-chains` and `comodino-metadynamics` (`scripts/*.sh`, `assets/*.sbatch`) into it unchanged.
+- Scheduler scripts and `slurm-*.out` logs live in `CAMPAIGN/99_jobs/`; submit from there with `comodino-submit-chain` (`comodino-chains`) and `comodino-submit-suite` (`comodino-metadynamics`). Never copy the tools into the campaign.
 - Write each system's sources with `comodino campaign system CAMPAIGN/FAMILY/NN_name`, never by copying example files.
 - The `comodino` command has `resources`, `skill` and `campaign ACTION` (init, check, system, seeds, policy, authorize, accept, analysis, observe); everything else is `python -m comodino...`.
 - Use absolute paths in every runner and generator command: the runbook's relative examples assume the campaign root as working directory.
@@ -38,10 +38,11 @@ CoMoDInO ([github.com/roncofaber/comodino](https://github.com/roncofaber/comodin
 Validate first (runbook step 5, needs no structures), once per campaign, from `99_jobs`:
 
 ```bash
-sbatch --export=ALL,CAMPAIGN=/abs/campaign,MODULE=lammps/20250722u6-gcc,CODE=/abs/checkout engine_validation.sbatch
+lrc-xbatch -p etna --export=ALL,CAMPAIGN=/abs/campaign,MODULE=lammps/20250722u6-gcc,CODE=/abs/checkout,ENV_BIN=ENV/bin \
+    SKILL_DIR/assets/engine_validation.sbatch
 ```
 
-[assets/engine_validation.sbatch](assets/engine_validation.sbatch) refuses the broken pre-update3 modules, records module, executable sha256, comodino commit, `lmp -h` and `pip freeze` in `00_validation/NN_<engine>/`, and fails if any native test was skipped. The tests take about a minute.
+`SKILL_DIR` is this skill's folder. [assets/engine_validation.sbatch](assets/engine_validation.sbatch) refuses the broken pre-update3 modules, records module, executable sha256, comodino commit, `lmp -h` and `pip freeze` in `00_validation/NN_<engine>/`, and fails if any native test was skipped. The tests take about a minute.
 
 ## Analysis
 

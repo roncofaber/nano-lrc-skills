@@ -1,16 +1,14 @@
 #!/bin/bash
 #SBATCH --job-name=validate
-#SBATCH --account=nano
-#SBATCH --partition=etna
-#SBATCH --qos=normal
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=4
 #SBATCH --time=00:30:00
 #SBATCH --output=slurm-%x-%j.out
 
-# Validate one LAMMPS module for a CoMoDInO campaign (runbook step 5). Submit from CAMPAIGN/99_jobs:
-#   sbatch --export=ALL,CAMPAIGN=/abs/campaign,MODULE=lammps/20250722u6-gcc,CODE=/abs/comodino-checkout[,PILOT=/abs/structure] engine_validation.sbatch
+# Validate one LAMMPS module for a CoMoDInO campaign (runbook step 5). Submit from CAMPAIGN/99_jobs (lrc-xbatch adds
+# the partition's account):
+#   lrc-xbatch -p etna --export=ALL,CAMPAIGN=/abs/campaign,MODULE=lammps/20250722u6-gcc,CODE=/abs/comodino-checkout,ENV_BIN=/abs/env/bin[,PILOT=/abs/structure] engine_validation.sbatch
 # Writes CAMPAIGN/00_validation/NN_<module>/ (next free NN); PILOT additionally runs the bulk smoke check,
 # whose outputs land in PILOT/checks/<label> as prepare_pilot.py decides.
 
@@ -23,7 +21,7 @@ case "$MODULE" in
         exit 2 ;;
 esac
 
-export PATH="${ENV_BIN:-$HOME/miniforge3/envs/mdinterface/bin}:$PATH"
+export PATH="${ENV_BIN:?the env bin/ with comodino and mdinterface}:$PATH"
 export PYTHONPATH="$CODE${PYTHONPATH:+:$PYTHONPATH}"
 module load "$MODULE"
 LMP=$(readlink -f "${LMP_EXEC:?module did not set LMP_EXEC}")

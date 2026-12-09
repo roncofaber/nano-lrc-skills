@@ -1,12 +1,26 @@
 #!/bin/bash
 set -u
-root="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
+root="$(readlink -f "${1:-$(dirname "${BASH_SOURCE[0]}")}")"
 status=0 max_words=700
 declare -A seen=()
 validator="$(command -v skills-ref || true)"
 
 fail() { echo "FAIL $1: $2"; status=1; }
 field() { awk -v key="$2" '/^---$/{n++; next} n==1 && $0 ~ "^" key ":" {sub("^" key ": *", ""); print; exit}' "$1"; }
+
+# bin/ holds one command per skill script: a relative symlink to an executable script
+declare -A command_of=()
+for link in "$root"/bin/*; do
+    [[ -e "$link" || -L "$link" ]] || continue
+    cmd="$(basename "$link")" target="$(readlink -f "$link")"
+    if [[ ! -L "$link" || "$(readlink "$link")" == /* ]]; then
+        fail "bin/$cmd" "must be a relative symlink"
+    elif [[ ! -x "$target" || ! ( "$target" == "$root"/skills/*/scripts/* || "$target" == "$root"/workflows/*/scripts/* ) ]]; then
+        fail "bin/$cmd" "must link to an executable script in a skill's scripts/"
+    else
+        command_of[$target]=$cmd
+    fi
+done
 
 for dir in "$root"/skills/*/ "$root"/workflows/*/; do
     [[ -d "$dir" ]] || continue
@@ -49,6 +63,12 @@ for dir in "$root"/skills/*/ "$root"/workflows/*/; do
         grep -q '^# usage: ' "$sh" || fail "$rel" "$script: no '# usage:' header line"
         bash -n "$sh" 2>/dev/null && { bash "$sh" -h 2>/dev/null | grep -q '^usage: '; } || fail "$rel" "$script: -h does not print the usage"
         grep -q "$(basename "$sh")" "$file" || fail "$rel" "$script is not mentioned in SKILL.md"
+        cmd="${command_of[$sh]:-}"
+        if [[ -z "$cmd" ]]; then
+            fail "$rel" "$script has no command in bin/"
+        else
+            grep -q -- "$cmd" "$file" || fail "$rel" "command $cmd is not mentioned in SKILL.md"
+        fi
     done < <(find "$dir" -type f -name '*.sh')
     if [[ -n "$validator" ]]; then
         "$validator" validate "$dir" >/dev/null 2>&1 || fail "$rel" "skills-ref validate: $("$validator" validate "$dir" 2>&1 | tail -n +2 | tr '\n' ' ')"

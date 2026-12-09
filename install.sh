@@ -2,7 +2,7 @@
 set -u
 src="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 usage="usage: install.sh [--check | --uninstall | --personal]
-Links every skill of this checkout into ~/.claude/skills and ~/.agents/skills.
+Links every skill of this checkout into ~/.claude/skills and ~/.agents/skills, and its commands (bin/) into ~/.local/bin.
   --check      list what would change; exit 1 if anything would
   --uninstall  remove only the links that point into this checkout
   --personal   create your own \$USER-lrc skill from templates/personal-lrc to fill in (never overwrites)"
@@ -37,39 +37,54 @@ act() {
     if [[ $mode == check ]]; then echo "would $1"; else echo "$1"; fi
 }
 
-for target in "$HOME/.claude/skills" "$HOME/.agents/skills"; do
+# sync TARGET_DIR ITEM...: link each item into TARGET_DIR under its own name; drop our links whose item is gone
+sync() {
+    local target=$1 link item dest current
+    shift
     if [[ $mode == uninstall ]]; then
         for link in "$target"/*; do
             [[ -L "$link" && "$(readlink "$link")" == "$src/"* ]] || continue
             act "remove $link"
             rm "$link"
         done
-        continue
+        return 0
     fi
     [[ $mode == check ]] || mkdir -p "$target"
     for link in "$target"/*; do
-        [[ -L "$link" && "$(readlink "$link")" == "$src/"* && ! -f "$link/SKILL.md" ]] || continue
+        [[ -L "$link" && "$(readlink "$link")" == "$src/"* && ! -e "$link" ]] || continue
         act "remove stale $link"
         [[ $mode == check ]] || rm "$link"
     done
-    for skill in "$src"/skills/*/ "$src"/workflows/*/; do
-        skill="${skill%/}"
-        [[ -f "$skill/SKILL.md" ]] || continue
-        dest="$target/$(basename "$skill")"
+    for item in "$@"; do
+        dest="$target/$(basename "$item")"
         current="$(readlink "$dest" 2>/dev/null || true)"
-        if [[ "$current" == "$skill" ]]; then
+        if [[ "$current" == "$item" ]]; then
             continue
         elif [[ -L "$dest" && "$current" == "$src/"* ]]; then
             act "relink $dest"
-            [[ $mode == check ]] || ln -sfn "$skill" "$dest"
+            [[ $mode == check ]] || ln -sfn "$item" "$dest"
         elif [[ -e "$dest" || -L "$dest" ]]; then
             echo "skip $dest: exists and is not from $src"
         else
             act "link $dest"
-            [[ $mode == check ]] || ln -s "$skill" "$dest"
+            [[ $mode == check ]] || ln -s "$item" "$dest"
         fi
     done
+}
+
+skills=()
+for skill in "$src"/skills/*/ "$src"/workflows/*/; do
+    [[ -f "$skill/SKILL.md" ]] && skills+=("${skill%/}")
 done
+for target in "$HOME/.claude/skills" "$HOME/.agents/skills"; do
+    sync "$target" "${skills[@]}"
+done
+tools=("$src"/bin/*)
+[[ -e ${tools[0]} ]] || tools=()
+sync "$HOME/.local/bin" ${tools[@]+"${tools[@]}"}
+if [[ $mode == install && ":$PATH:" != *":$HOME/.local/bin:"* ]]; then
+    echo "note: add ~/.local/bin to PATH for the lrc-* commands"
+fi
 
 [[ $mode == check ]] && exit $pending
 exit 0

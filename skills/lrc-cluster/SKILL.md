@@ -1,6 +1,6 @@
 ---
 name: lrc-cluster
-description: Use when working on the LBL Lawrencium cluster (LRC, SLURM) as a nano group member - writing or submitting sbatch scripts, choosing a partition or account, binding MPI ranks, loading Lmod modules from the nano group tree, building software, or planning GPU runs - or when a job fails with "not enough slots", "Open RTE was unable to initialize properly ... get the cwd", a lost environment after `sbatch --export`, MPI ranks running far slower than expected, or SSH to lrc-login failing ("Too many authentication failures", OTP prompts, an expired SSH certificate). For free, slow or excluded nodes use `lrc-nodes`; for LAMMPS `lrc-lammps`; for job events and failure diagnosis `lrc-mdwatch`.
+description: Use when working on the LBL Lawrencium cluster (LRC, SLURM) as a nano group member - writing or submitting sbatch scripts, choosing a partition or account, finding which jobs belong to a project folder, binding MPI ranks, loading Lmod modules from the nano group tree, building software, or planning GPU runs - or when a job fails with "not enough slots", "Open RTE was unable to initialize properly ... get the cwd", a lost environment after `sbatch --export`, MPI ranks running far slower than expected, or SSH to lrc-login failing ("Too many authentication failures", OTP prompts, an expired SSH certificate). For free, slow or excluded nodes use `lrc-nodes`; for LAMMPS `lrc-lammps`; for job events and failure diagnosis `lrc-mdwatch`.
 license: MIT
 compatibility: Requires a Lawrencium (LBL LRC) account in the nano group; SLURM, Lmod and bash.
 ---
@@ -9,13 +9,18 @@ compatibility: Requires a Lawrencium (LBL LRC) account in the nano group; SLURM,
 
 SLURM 25.05, Rocky 8, Lmod. Follow these conventions unless the user says otherwise. Node counts and health change: check them (`lrc-nodes`) before planning around them.
 
-Scripts are in this skill's `scripts/` folder; run them with `bash`, and `-h` prints their usage.
+## Commands
 
-| Script | Does |
-|---|---|
-| `partitions.sh [PARTITION]` | account and cores per node of the free CPU partitions |
-| `xbatch.sh [sbatch options] SCRIPT` | `sbatch` plus `--exclude` of the excluded nodes |
-| `excluded_nodes.sh` | the excluded nodes as one comma-separated list (`lrc-nodes`) |
+The tools are commands on PATH, linked into `~/.local/bin` by the skills' `install.sh` (each is a script in its skill's `scripts/`); `-h` prints the usage. If `lrc-partitions` is not found, ask the user to rerun `install.sh`.
+
+| Command | Script | Does |
+|---|---|---|
+| `lrc-partitions [-a] [-l] [PART]` | `partitions.sh` | your partitions with account and cores per node, from your SLURM associations |
+| `lrc-xbatch [sbatch options] SCRIPT` | `xbatch.sh` | `sbatch` that skips the excluded nodes and fills in the account and QOS of `-p PART` |
+| `lrc-excluded-nodes` | `excluded_nodes.sh` | the excluded nodes as one comma-separated list (`lrc-nodes`) |
+| `lrc-jobs [DIR]` | `jobs.sh` | your queued and running jobs whose working directory is under DIR |
+
+Site defaults (excluded-nodes list, preferred account, default partition, LAMMPS module) live in the repo's `etc/site.conf`; override them in `~/.config/nano-lrc-skills/config` or the environment.
 
 ## Partitions and accounts
 
@@ -29,14 +34,14 @@ Scripts are in this skill's `scripts/` folder; run them with `bash`, and `-h` pr
 | `es0`, `es1`, `es2` | `ac_nanotheory` | | paid GPUs ([references/software.md](references/software.md)) |
 | anything else (`lr*`, `cf1`, `cm*`, ...) | | | paid or unverified |
 
-- Submitting to a paid or unverified partition needs explicit user confirmation first.
-- QOS is `normal` on every free partition. Scripts read accounts and core counts from `partitions.sh`, never hard-coded.
+- Submitting to a paid or unverified partition needs explicit user confirmation first. `lrc-partitions -a -l` marks charged ones; the tools refuse them unless `LRC_ALLOW_CHARGED=1`, which you set only after the user agreed.
+- QOS is `normal` on every free partition. Scripts take accounts, QOS and core counts from `lrc-partitions`, never hard-coded.
 
 ## Submitting
 
-- Start from [assets/etna_cpu.sbatch](assets/etna_cpu.sbatch) and pick the partition at submission (`sbatch -p etna_c40 ...`). It takes whole nodes and runs one bound rank per allocated core, `$(( SLURM_CPUS_ON_NODE * SLURM_NNODES ))`: never hard-code 24. Use fewer ranks only for a measured reason, and record it.
+- Start from [assets/mpi_cpu.sbatch](assets/mpi_cpu.sbatch) and pick the partition at submission (`lrc-xbatch -p etna_c40 ...`). It takes whole nodes and runs one bound rank per allocated core, `$(( SLURM_CPUS_ON_NODE * SLURM_NNODES ))`: never hard-code 24. Use fewer ranks only for a measured reason, and record it.
 - Size `--time` from measured throughput.
-- Submit with `bash scripts/xbatch.sh` (`lrc-nodes` for the excluded-nodes list). Never hold `salloc` sessions for real work: they block the session and die with it.
+- Submit with `lrc-xbatch` (`lrc-nodes` for the excluded-nodes list). Find a project's jobs with `lrc-jobs DIR`. Never hold `salloc` sessions for real work: they block the session and die with it.
 - One job per configuration: independent rank counts or parameter points are separate jobs or a job array (`sbatch --array`), never a loop or a set of programs inside one allocation. Dependent steps of one calculation go in one job (a chain script).
 - Never sleep-poll `squeue`. Use `mdwatch` if it is on PATH (`lrc-mdwatch`), otherwise check back later.
 - Long-lived project data goes on `/global/scratch/users/$USER/`, not `$HOME`.
@@ -54,12 +59,7 @@ Unbound ranks run up to 14x slower on etna.
 
 ## sbatch gotchas
 
-- SLURM spools the batch script: a `BASH_SOURCE[0]`-based `cd` lands in the spool directory. Use `cd "${SLURM_SUBMIT_DIR:-$(pwd)}"`.
-- `/tmp` is node-local: `--output=/tmp/...` never reaches the login node.
-- OpenMPI takes its slots from the allocation: `--ntasks=1 --cpus-per-task=24` makes `mpirun -np 4` fail with "not enough slots". Keep `--cpus-per-task=1` with `--exclusive` or `--ntasks=N`.
-- `--export=VAR=x` replaces the whole environment (PATH, HOME and SLURM variables are lost; multi-node launches fail). Use `--export=ALL,VAR=x` with absolute paths.
-- Module state does not carry into the job's shell: load modules in the script that uses them.
-- Never rename a directory a running job uses: the next `mpirun` re-resolves the cwd by path and dies with "Open RTE was unable to initialize properly ... attempting to get the cwd. Returned value -11".
+Read [references/sbatch.md](references/sbatch.md) before writing a job script: spooled scripts and `cd`, node-local `/tmp`, "not enough slots", `--export`, module state, renamed job directories.
 
 ## Environment
 

@@ -18,11 +18,11 @@ compatibility: Requires a Lawrencium (LBL LRC) account in the nano group; SLURM,
 
 - Always load an explicit version: a bare `module load lammps` finds no default and fails. Never use `lammps/old/*` or the pre-update3 `lammps/20250722-gcc`, `-gpu`, `-intel`, which crash in `minimize` when `fix shake` uses `output_every=0`.
 - Keep one engine per campaign so runs stay comparable.
-- The module sets `LMP_EXEC`; use it. `-intel25` and `-avx2` point it through a symlink, so record the resolved path: `bash scripts/engine_info.sh MODULE` prints the module, resolved executable and sha256, and refuses the broken builds.
+- The module sets `LMP_EXEC`; use it. `-intel25` and `-avx2` point it through a symlink, so record the resolved path: `lrc-lammps-engine MODULE` (`scripts/engine_info.sh`) prints the module, resolved executable and sha256, and refuses the broken builds.
 
 ## Launch
 
-Start from `assets/etna_cpu.sbatch` in `lrc-cluster`. OpenMPI builds:
+Start from `assets/mpi_cpu.sbatch` in `lrc-cluster`. OpenMPI builds:
 
 ```bash
 module load lammps/20250722u6-gcc
@@ -36,11 +36,11 @@ mpirun --bind-to core --map-by core -np $(( SLURM_CPUS_ON_NODE * SLURM_NNODES ))
 
 - ~6k atoms with PPPM + SHAKE at 0.5 fs: about 8 ns/day (204 steps/s) on one 24-rank etna node, 60% parallel efficiency. A second node is not worth it at that size, and OpenMP hybrids always lose. An ~8.5k-atom interface ran ~11 ns/day on etna and dirac1, ~12.5 on etna_bigmem. Scaling tables: [references/performance.md](references/performance.md).
 - The 32- and 40-core nodes are not benchmarked at full node yet: record ns/day the first time a campaign uses them.
-- Size `--time` from measured steps/s (`lammps_perf.sh`): 5.52M steps at 204 steps/s is about 7.5 h, so ask for 12 h. Multi-stage scripts should resume from the last completed stage's restart (e.g. a `START_STAGE` variable).
+- Size `--time` from measured steps/s (`lrc-lammps-perf`): 5.52M steps at 204 steps/s is about 7.5 h, so ask for 12 h. Multi-stage scripts should resume from the last completed stage's restart (e.g. a `START_STAGE` variable).
 
 ## Benchmarking
 
-One sbatch per rank count; 10k-100k steps (1k is noise). `bash scripts/lammps_perf.sh LOG...` prints ranks, steps, loop time, steps/s and ns/day per log. Keep scripts, logs and a `BENCHMARK.md` summary in a numbered folder.
+One sbatch per rank count; 10k-100k steps (1k is noise). `lrc-lammps-perf LOG...` (`scripts/lammps_perf.sh`) prints ranks, steps, loop time, steps/s and ns/day per log. Keep scripts, logs and a `BENCHMARK.md` summary in a numbered folder.
 
 ## Pitfalls
 
@@ -52,5 +52,5 @@ One sbatch per rank count; 10k-100k steps (1k is noise). `bash scripts/lammps_pe
 
 ## Provenance
 
-- Record the `engine_info.sh` line (module, resolved executable, sha256) with every check or production run.
+- Record the `lrc-lammps-engine` line (module, resolved executable, sha256) with every check or production run.
 - Never modify hash-tracked files (`build.json`, `manifest.json`) or rewrite historical manifests: put changes in a new versioned run directory, noting what changed, why and how it was checked. Switching engine mid-campaign needs revalidation and a new run directory.

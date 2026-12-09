@@ -1,6 +1,6 @@
 # nano-lrc-skills
 
-[Agent skills](https://agentskills.io) and scripts for running calculations on the LBL Lawrencium cluster (LRC) as a member of the nano group: SLURM partitions and accounts, MPI binding, node health, LAMMPS, job watching, and CoMoDInO molecular dynamics campaigns, plus the LBL Berkelium Kubernetes cluster for GPU and container work. They work in any agent that reads `~/.claude/skills` or `~/.agents/skills` (Claude Code, Codex, Gemini CLI, opencode, ...), and every script also runs by hand.
+[Agent skills](https://agentskills.io) and scripts for running calculations on the LBL Lawrencium cluster (LRC) as a member of the nano group: SLURM partitions and accounts, MPI binding, node health, LAMMPS, job watching, and CoMoDInO molecular dynamics campaigns, plus the LBL Berkelium Kubernetes cluster for GPU and container work. They work in any agent that reads `~/.agents/skills` or `~/.claude/skills` (Codex, Gemini CLI, opencode, Claude Code, ...), and every tool is also a command on PATH that people run by hand.
 
 The skills encode site facts (partition names, core counts, the nano module tree, measured performance), so outside Lawrencium they are mostly an example of how to write cluster skills for your own site.
 
@@ -18,7 +18,7 @@ Anywhere else, clone and install:
 git clone https://github.com/roncofaber/nano-lrc-skills.git && nano-lrc-skills/install.sh
 ```
 
-`install.sh` symlinks each skill into `~/.claude/skills` and `~/.agents/skills`. It never touches skills that are not its own. `--check` shows what would change, `--uninstall` removes its links.
+`install.sh` symlinks each skill into `~/.agents/skills` and `~/.claude/skills`, and each command in `bin/` into `~/.local/bin` (which must be on PATH). It never touches files that are not its own. `--check` shows what would change, `--uninstall` removes its links.
 
 Optionally, `install.sh --personal` creates your own `$USER-lrc` skill from [a template](templates/personal-lrc/SKILL.md) for your paths, checkouts, Python env and what agents may do without asking. Fill in its TODO lines; it is never overwritten.
 
@@ -60,24 +60,39 @@ Nodes that fail jobs or run slow while SLURM calls them healthy go in the group 
 
 `skills/` holds one skill per piece of software or cluster topic, `workflows/` one per multi-step scientific workflow. The `comodino-*` skills drive [CoMoDInO](https://github.com/roncofaber/comodino), which is not public yet.
 
-## Scripts
+## Layout
 
-Each skill keeps its scripts in `scripts/` and job templates in `assets/`. Every script runs with `bash` and prints its usage with `-h`.
+```
+bin/        one command per tool: a relative link to the script in its skill (install.sh puts them on PATH)
+lib/lrc.sh  helpers every script sources: configuration, excluded nodes, partition discovery
+etc/        site.conf: site defaults (group excluded-nodes list, preferred account, default partition, LAMMPS module)
+skills/     one skill per cluster topic or piece of software: SKILL.md, references/, scripts/, assets/
+workflows/  one skill per multi-step scientific workflow
+tests/      run.sh (fake SLURM, CI) and site.sh (live cluster facts)
+evals/      trigger cases for the skill descriptions
+```
 
-| Script | Does |
-|---|---|
-| `lrc-cluster/scripts/partitions.sh` | account and cores per node of the free CPU partitions |
-| `lrc-cluster/scripts/xbatch.sh` | `sbatch` that skips the excluded nodes |
-| `lrc-cluster/scripts/excluded_nodes.sh` | the excluded nodes in effect, comma-separated |
-| `lrc-nodes/scripts/free_nodes.sh` | usable idle nodes, pending jobs and free GPUs per partition |
-| `lrc-nodes/scripts/node_window.sh` | waits for N idle nodes of one partition, then runs queued submissions |
-| `lrc-nodes/scripts/node_bench.sh` | A/B benchmark of a suspect node, report of degraded nodes |
-| `lrc-lammps/scripts/engine_info.sh` | module, resolved executable and sha256 of a LAMMPS build |
-| `lrc-lammps/scripts/lammps_perf.sh` | ranks, steps/s and ns/day from LAMMPS logs |
-| `lrc-mdwatch/scripts/watchers.sh` | running waits and watchers, last job events, watcher log tails |
-| `berkelium/scripts/bk.sh` | Berkelium admission rules and manifest validation through its MCP server |
-| `comodino-chains/scripts/submit_chain.sh` | submits one CoMoDInO bundle as one chain job |
-| `comodino-metadynamics/scripts/submit_suite.sh` | submits the stages of a shared-walker suite as one job |
+Settings come from the environment, then `~/.config/nano-lrc-skills/config` (same `NAME=value` lines as `etc/site.conf`), then `etc/site.conf`. Accounts, QOS and cores per node are discovered from your own SLURM associations, so the tools work for any user; charged partitions (`LRC_CHARGED_ACCOUNTS`) are refused unless `LRC_ALLOW_CHARGED=1`.
+
+## Commands
+
+Every command prints its usage with `-h`.
+
+| Command | Skill | Does |
+|---|---|---|
+| `lrc-partitions` | `lrc-cluster` | your partitions with account, cores per node, QOS and whether they are charged |
+| `lrc-xbatch` | `lrc-cluster` | `sbatch` that skips the excluded nodes and fills in the account and QOS of `-p PART` |
+| `lrc-excluded-nodes` | `lrc-cluster` | the excluded nodes in effect, comma-separated |
+| `lrc-jobs` | `lrc-cluster` | your queued and running jobs under a folder |
+| `lrc-free-nodes` | `lrc-nodes` | usable idle nodes, pending jobs and free GPUs per partition; `-t` as a table |
+| `lrc-node-window` | `lrc-nodes` | waits for N idle nodes of one partition, then runs queued submissions |
+| `lrc-node-bench` | `lrc-nodes` | A/B benchmark of a suspect node, report of degraded nodes |
+| `lrc-lammps-engine` | `lrc-lammps` | module, resolved executable and sha256 of a LAMMPS build |
+| `lrc-lammps-perf` | `lrc-lammps` | ranks, steps/s and ns/day from LAMMPS logs |
+| `lrc-watchers` | `lrc-mdwatch` | running waits and watchers, last job events, watcher log tails |
+| `bk-mcp` | `berkelium` | Berkelium admission rules and manifest validation through its MCP server |
+| `comodino-submit-chain` | `comodino-chains` | submits one CoMoDInO bundle as one chain job |
+| `comodino-submit-suite` | `comodino-metadynamics` | submits the stages of a shared-walker suite as one job |
 
 ## Checks
 
