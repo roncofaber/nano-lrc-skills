@@ -2,7 +2,7 @@
 # Partitions you can submit to, from your SLURM associations and sinfo: "PARTITION ACCOUNT CORES_PER_NODE" for each
 # uncharged one, or for PARTITION. The account prefers LRC_DEFAULT_ACCOUNT (etc/site.conf); cores are the smallest
 # node of the partition. Scripts take accounts and core counts from here, never hard-coded.
-# usage: lrc-partitions [-a] [-l] [PARTITION]
+# usage: lrc-partitions [-a] [-l] [PARTITION[,PARTITION...]]
 #   -a  include charged partitions (LRC_CHARGED_ACCOUNTS); they need the user's approval before any submission
 #   -l  add the QOS and CHARGED (yes|no) columns
 # Exits 2 for a partition you cannot use, or a charged one without -a.
@@ -16,9 +16,14 @@ done
 shift $((OPTIND - 1))
 table=$(lrc_partitions) || exit 1
 if [[ -n ${1:-} ]]; then
-    table=$(awk -v p="$1" '$1 == p' <<< "$table")
-    [[ -n $table ]] || lrc_die "no partition $1 for $USER (see lrc-partitions -a)"
-    [[ -n $all || $(awk '{print $5}' <<< "$table") == no ]] || lrc_die "$1 is charged; ask the user, then use -a"
+    picked=""
+    for p in ${1//,/ }; do
+        line=$(awk -v p="$p" '$1 == p' <<< "$table")
+        [[ -n $line ]] || lrc_die "no partition $p for $USER (see lrc-partitions -a)"
+        [[ -n $all || $(awk '{print $5}' <<< "$line") == no ]] || lrc_die "$p is charged; ask the user, then use -a"
+        picked+=$line$'\n'
+    done
+    table=${picked%$'\n'}
 elif [[ -z $all ]]; then
     table=$(awk '$5 == "no"' <<< "$table")
 fi

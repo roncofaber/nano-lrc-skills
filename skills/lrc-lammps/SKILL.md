@@ -18,7 +18,7 @@ compatibility: Requires a Lawrencium (LBL LRC) account in the nano group; SLURM,
 
 - Always load an explicit version: a bare `module load lammps` finds no default and fails. Never use `lammps/old/*` or the pre-update3 `lammps/20250722-gcc`, `-gpu`, `-intel`, which crash in `minimize` when `fix shake` uses `output_every=0`.
 - Keep one engine per campaign so runs stay comparable.
-- The module sets `LMP_EXEC`; use it. `-intel25` and `-avx2` point it through a symlink, so record the resolved path: `lrc-lammps-engine MODULE` (`scripts/engine_info.sh`) prints the module, resolved executable and sha256, and refuses the broken builds.
+- The module sets `LMP_EXEC` once you `module load` it in your own shell or job script; use it (`lrc-lammps-engine` loads it only in its own process). `-intel25` and `-avx2` point it through a symlink, so record the resolved path: `lrc-lammps-engine MODULE` (`scripts/engine_info.sh`) prints the module, resolved executable and sha256, and refuses the broken builds.
 
 ## Launch
 

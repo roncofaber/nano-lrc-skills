@@ -1,0 +1,7 @@
+# case name	task given to the agent (realistic, safe: submissions and job updates are caught)
+free-partition	I need 2 full nodes for a 4-hour MPI job on the free nano partitions. Which partition could start it soonest right now, and what sbatch line would you use?
+exclude-node	Node n0358.lr6 ran at 32% of the best node in a benchmark (job 28643241). Keep it off my jobs, record why, and show me what is excluded now and when it gets rechecked.
+bench-job-nodes	Job 28643241 ran slowly. Benchmark every node it ran on against a healthy node of the same partition.
+project-jobs	Which of my jobs belong to /global/scratch/users/roncoroni/18_CIWE/05_revision_round2? Give their states.
+mdwatch-tags	My self-stopping LAMMPS segments trigger a near-timeout warning I do not want, and I want a push if a job pends more than 12 hours. Show the sbatch lines that set this up.
+lammps-engine	Which LAMMPS module should I use on etna, and does it include the ELECTRODE package?

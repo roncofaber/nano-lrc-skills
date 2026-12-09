@@ -202,6 +202,7 @@ part() { PATH="$fake:$PATH" bash "$repo/skills/lrc-cluster/scripts/partitions.sh
 check "uncharged partitions with preferred account" "$(part | tr '\n' ' ')" "dirac1 dirac1 24 etna nano 24 etna_bigmem nano 32 etna_c40 nano 40 "
 check "charged partition: smallest node, account QOS" "$(part -a -l lr6)" "lr6 ac_nanotheory 32 lr_normal yes"
 part lr6 >/dev/null 2>&1; check "charged partition needs -a" "$?" "2"
+check "comma list of partitions" "$(part etna,etna_c40 | tr '\n' ' ')" "etna nano 24 etna_c40 nano 40 "
 part other >/dev/null 2>&1; check "partition without association rejected" "$?" "2"
 printf 'LRC_DEFAULT_PARTITION=etna_c40\n' > "$tmp/user.conf"
 out="$(LRC_CONFIG="$tmp/user.conf" submit "$camp/03_interface/03_br_pt111/r01/01_prepare")"
@@ -388,6 +389,7 @@ echo "NODEBENCH n0000.etna0 etna 24 10000.0" > "$nb/nodebench-a.out"
 echo "NODEBENCH n0214.etna0 etna 24 7000.0" > "$nb/nodebench-b.out"
 echo "NODEBENCH n0200.etna0 etna_bigmem 32 12700.0" > "$nb/nodebench-c.out"
 check "node_bench report flags degraded node" "$(bash "$repo/skills/lrc-nodes/scripts/node_bench.sh" report "$nb")" "$(printf 'n0214.etna0 etna 24 7000.0 70 DEGRADED\nn0000.etna0 etna 24 10000.0 100\nn0200.etna0 etna_bigmem 32 12700.0 100')"
+check "node_bench report explains an empty folder" "$(bash "$repo/skills/lrc-nodes/scripts/node_bench.sh" report "$tmp" 2>&1 >/dev/null | grep -c "no benchmark results")" "1"
 bash "$repo/skills/lrc-nodes/scripts/node_bench.sh" submit etna >/dev/null 2>&1; check "node_bench submit needs two nodes" "$?" "2"
 
 # lammps_perf.sh
