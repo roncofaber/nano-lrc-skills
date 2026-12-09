@@ -278,6 +278,7 @@ EXCLUDE_NODES_FILE="$tmp/nope" bash "$ex" >/dev/null 2>&1; check "unreadable exc
 check "personal list adds to the group list" "$(EXCLUDE_NODES_FILE="$tmp/excl_comments" LRC_PERSONAL_EXCLUDE_FILE="$tmp/mine" bash -c 'printf "n9.lr6\nn0214.etna0\n" > "$LRC_PERSONAL_EXCLUDE_FILE"; bash "$1"' _ "$ex")" "n0001.etna0,n0068.etna0,n0214.etna0,n9.lr6"
 cat > "$fake/squeue" <<'SH'
 #!/bin/bash
+[[ "$*" == *" -j "* ]] && exit 0
 printf '%s\n' 501 502 502
 SH
 cat > "$fake/scontrol" <<'SH'
@@ -288,15 +289,54 @@ case "$1 $2" in
     update*) printf '%s\n' "$*" >> "$FAKE_LOG" ;;
 esac
 SH
-chmod +x "$fake/squeue" "$fake/scontrol"
-exc() { PATH="$fake:$PATH" LRC_PERSONAL_EXCLUDE_FILE="$tmp/mine2" FAKE_LOG="$tmp/scontrol.log" bash "$repo/skills/lrc-nodes/scripts/exclude.sh" "$@"; }
-check "lrc-exclude updates each pending job once" "$(exc -m "slow in bench" 'n0[7-8].lr6')" "$(printf 'updated 501\nupdated 502')"
-check "lrc-exclude merges with the job's exclusion" "$(cat "$tmp/scontrol.log")" "$(printf 'update JobId=501 ExcNodeList=n1.lr6,n7.lr6,n8.lr6\nupdate JobId=502 ExcNodeList=n7.lr6,n8.lr6')"
-exc -n n7.lr6 >/dev/null
-check "lrc-exclude records each node once with its reason" "$(grep -c 'slow in bench' "$tmp/mine2") $(wc -l < "$tmp/mine2")" "2 2"
-exc -r n7.lr6
-check "lrc-exclude -r removes a node" "$(exc -l | cut -d' ' -f1)" "n8.lr6"
-rm "$fake/scontrol"
+cat > "$fake/sinfo.nodes" <<'SH'
+#!/bin/bash
+if [[ "$*" == *" -n "* ]]; then
+    [[ "$*" == *bogus* ]] && exit 0
+    [[ "$*" == *%N* ]] && { n="$*"; n=${n#*-n }; echo "${n%% *}"; } || echo etna
+    exit 0
+fi
+printf 'n1.etna0 idle\nn2.etna0 idle*\nn3.etna0 idle\n'
+SH
+chmod +x "$fake/squeue" "$fake/scontrol" "$fake/sinfo.nodes"
+printf '# group list\nn3.etna0  # someone 2026-10, failed jobs\n' > "$tmp/shared"
+exc() { PATH="$fake:$PATH" LRC_EXCLUDE_NODES_FILE="$tmp/shared" LRC_PERSONAL_EXCLUDE_FILE="$tmp/mine2" LRC_STATE_DIR="$tmp/xstate" \
+    FAKE_LOG="$tmp/scontrol.log" bash "$repo/skills/lrc-nodes/scripts/exclude.sh" "$@"; }
+check "add updates each pending job once" "$(exc add -m "slow in bench" -e "job:28643241" 'n0[7-8].lr6')" "$(printf 'updated 501\nupdated 502')"
+check "add merges with the job's exclusion" "$(cat "$tmp/scontrol.log")" "$(printf 'update JobId=501 ExcNodeList=n1.lr6,n7.lr6,n8.lr6\nupdate JobId=502 ExcNodeList=n7.lr6,n8.lr6')"
+check "entry records partition, dates, reason and evidence" "$(grep '^n7.lr6 ' "$tmp/mine2" | sed 's/  #.*recheck=[0-9-]*//')" 'n7.lr6 reason="slow in bench" evidence="job:28643241"'
+grep -q "recheck=$(date -d '+30 days' +%F)" "$tmp/mine2"; check "recheck date defaults to 30 days" "$?" "0"
+exc add -n -m again n7.lr6
+check "re-adding replaces the entry" "$(grep -c '^n7.lr6 ' "$tmp/mine2")" "1"
+exc add -s -m x n9.etna0 >/dev/null 2>&1; check "shared list needs LRC_EDIT_SHARED=1" "$?" "2"
+out="$(exc list)"
+check "legacy shared entry is due" "$(awk '$2 == "n3.etna0" {print $1, $7}' <<< "$out")" "shared due"
+check "new personal entry is ok" "$(awk '$2 == "n8.lr6" {print $1, $7}' <<< "$out")" "personal ok"
+exc remove -m "fixed by admins" n7.lr6
+check "remove drops the entry and logs it" "$(grep -c '^n7.lr6 ' "$tmp/mine2") $(grep -c 'remove n7.lr6 .*fixed by admins' "$tmp/mine2.history")" "0 1"
+check "PATH tools see the personal entries" "$(EXCLUDE_NODES_FILE= LRC_PERSONAL_EXCLUDE_FILE="$tmp/mine2" bash "$ex")" "n8.lr6"
+# recheck: a due personal entry is benched against an idle node on no list, then housekeep removes it when healthy
+sed -i 's/recheck=[0-9-]*/recheck=2020-01-01/' "$tmp/mine2"
+check "recheck plans due entries with an idle reference" "$(exc recheck)" "would recheck personal n8.lr6 on etna against n1.etna0"
+LRC_ALLOW_CHARGED=1 exc recheck -x >/dev/null
+d=$(cut -f4 "$tmp/xstate/rechecks.tsv")
+check "recheck submits once and records it" "$(wc -l < "$tmp/xstate/rechecks.tsv") $(exc recheck | wc -l)" "1 0"
+printf 'NODEBENCH n8.lr6 etna 24 9800\nNODEBENCH n1.etna0 etna 24 10000\n' > "$d/nodebench-x.out"
+exc housekeep >/dev/null
+check "healthy recheck removes a personal entry" "$(grep -c '^n8.lr6 ' "$tmp/mine2") $(grep -c 'healthy recheck 98%' "$tmp/mine2.history")" "0 1"
+LRC_RECHECK_SHARED=1 exc recheck -x >/dev/null
+d=$(cut -f4 "$tmp/xstate/rechecks.tsv")
+printf 'NODEBENCH n3.etna0 etna 24 9900\nNODEBENCH n1.etna0 etna 24 10000\n' > "$d/nodebench-x.out"
+out="$(exc housekeep)"
+grep -q "PROPOSE removing n3.etna0" <<< "$out"; check "healthy shared entry is only proposed" "$?$(grep -c '^n3.etna0' "$tmp/shared")" "01"
+check "proposal shows in list" "$(exc list -d | awk '$2 == "n3.etna0" {print $7}')" "propose-remove"
+exc add -n -m x n1.bogus >/dev/null 2>&1; check "add refuses a node SLURM does not know" "$?$(grep -c bogus "$tmp/mine2")" "20"
+exc add -n -m x n1.etna0 -d >/dev/null 2>&1; check "add refuses a stray option" "$?$(grep -c '^-' "$tmp/mine2")" "20"
+exc list -x >/dev/null 2>&1; check "list refuses an unknown option" "$?" "2"
+printf 'n1.lr6\n-d list\n' > "$tmp/badlist"
+check "invalid tokens skipped with a warning" "$(EXCLUDE_NODES_FILE="$tmp/badlist" bash "$ex" 2>"$tmp/err") $(grep -c 'invalid node name' "$tmp/err")" "n1.lr6 2"
+check "rechecked legacy entry keeps its reason and gets a date" "$(grep -c "^n3.etna0  # .*recheck=$(date -d '+30 days' +%F) reason=\"someone 2026-10, failed jobs\"" "$tmp/shared")" "1"
+rm "$fake/scontrol" "$fake/sinfo.nodes"
 
 # xbatch.sh
 xb="$repo/skills/lrc-cluster/scripts/xbatch.sh"

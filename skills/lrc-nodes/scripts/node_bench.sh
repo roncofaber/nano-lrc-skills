@@ -1,8 +1,10 @@
 #!/bin/bash
-# A/B compute benchmark of a suspect node against a known-good node of the same partition (assets/node_bench.sbatch,
+# A/B compute benchmark of suspect nodes against one known-good node of the same partition (assets/node_bench.sbatch,
 # about a minute each), and a report that flags degraded nodes.
-# usage: lrc-node-bench submit PARTITION SUSPECT GOOD [DIR]   submit both jobs, outputs in DIR (default ./nodebench)
-#        lrc-node-bench report [DIR]                          one line per benchmarked node, slowest first
+# usage: lrc-node-bench submit PARTITION SUSPECTS GOOD [DIR]   one job per suspect plus one for GOOD, outputs in DIR
+#        lrc-node-bench report [DIR]                            one line per benchmarked node, slowest first
+# SUSPECTS is a node, a comma list, a SLURM hostlist, or job:JOBID for the nodes that job ran on (GOOD is skipped).
+# DIR defaults to ./nodebench. submit prints one job ID per line.
 # Report lines: NODE PARTITION RANKS TIMESTEPS_PER_S PERCENT_OF_BEST [DEGRADED]. DEGRADED means more than 25% below
 # the best node of the same partition in DIR: add it to your excluded-nodes list. Account and QOS come from
 # lrc-partitions, the LAMMPS module from MODULE or LRC_LAMMPS_MODULE (etc/site.conf).
@@ -14,10 +16,18 @@ source "$here/../../../lib/lrc.sh"
 case ${1:-} in
     submit)
         (( $# >= 4 )) || { usage >&2; exit 2; }
-        part=$2 dir=${5:-nodebench}
+        part=$2 good=$4 dir=${5:-nodebench}
+        if [[ $3 == job:* ]]; then
+            list=$(sacct -n -X -j "${3#job:}" -o NodeList%2000 | head -n 1 | tr -d ' ')
+            [[ -n $list && $list != "None"* ]] || lrc_die "no nodes recorded for job ${3#job:}"
+        else
+            list=$3
+        fi
+        suspects=$(lrc_hostnames "$list" | grep -vx -- "$good" || true)
+        [[ -n $suspects ]] || lrc_die "no suspect nodes besides $good"
         read -r _ account _ qos _ < <(lrc_partition "$part") || exit 2
         mkdir -p "$dir"
-        for node in "$3" "$4"; do
+        for node in $suspects "$good"; do
             sbatch --parsable -p "$part" -A "$account" -q "$qos" -w "$node" --chdir="$dir" --output="nodebench-%N-%j.out" \
                 --export="ALL,MODULE=${MODULE:-$LRC_LAMMPS_MODULE}" "$here/../assets/node_bench.sbatch"
         done ;;

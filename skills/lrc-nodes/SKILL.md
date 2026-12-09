@@ -13,8 +13,8 @@ Commands on PATH (`lrc-cluster`, "Commands"); `-h` prints the usage. They skip t
 |---|---|---|
 | `lrc-free-nodes [-t] [PARTS]` | `free_nodes.sh` | usable idle nodes, other states, pending jobs and free GPUs per partition; `-t` as a table for people |
 | `lrc-node-window -n N -p PARTS ...` | `node_window.sh` | waits for N usable idle nodes of one partition, then runs queued submissions |
-| `lrc-node-bench submit\|report` | `node_bench.sh` | A/B compute benchmark of a suspect node against a good one |
-| `lrc-exclude [-m WHY] NODE...` | `exclude.sh` | adds nodes to your personal excluded list and to the exclusion of your pending jobs; `-r` removes, `-l` lists |
+| `lrc-node-bench submit\|report` | `node_bench.sh` | A/B compute benchmark of suspect nodes (a list, a hostlist or `job:ID`) against one good node |
+| `lrc-exclude add\|remove\|list\|recheck\|apply` | `exclude.sh` | the excluded-nodes registry: entries with reason, evidence and recheck date; `add` also updates your pending jobs |
 
 ## Where a job can start now
 
@@ -36,11 +36,11 @@ Let the watcher submit, not the agent: an agent session can die before the windo
 
 ## Slow or failing nodes
 
-- A node can pass SLURM, scratch and SMT checks and still run MD 1.5-2x slower. Benchmark it against a known-good node of the same partition with `lrc-node-bench submit PARTITION SUSPECT GOOD` (about a minute each), then `lrc-node-bench report`: a node marked `DEGRADED` (more than 25% below the best) goes in your excluded-nodes list.
+- A node can pass SLURM, scratch and SMT checks and still run MD 1.5-2x slower. Benchmark it against a known-good node of the same partition with `lrc-node-bench submit PARTITION SUSPECTS GOOD` (about a minute each; `job:JOBID` benches every node of that job), then `lrc-node-bench report`: a node marked `DEGRADED` (more than 25% below the best) goes in your excluded-nodes list.
 - Users cannot ssh to compute nodes. `scontrol show node n0047.etna0` (full hostname) shows `ThreadsPerCore=1` when SMT is off.
 ## Excluded nodes
 
-- The nano group shares one list, `/global/home/groups/nano/share/excluded_nodes` (`LRC_EXCLUDE_NODES_FILE` in `etc/site.conf`): one node per line with a `#` comment saying who, when and why. Every command here, `lrc-xbatch` and the CoMoDInO submit commands skip those nodes.
-- Add a node only after it failed a job while SLURM reported it healthy, or after `lrc-node-bench` marked it `DEGRADED`, and ask the user first: the list changes every member's jobs. Remove it once a benchmark pair shows it healthy again.
-- Your personal list (`LRC_PERSONAL_EXCLUDE_FILE`, default `~/.config/nano-lrc-skills/excluded_nodes`) is added to the group list by every tool. A node you confirmed slow (`DEGRADED`, or a SLOW event you checked) goes there at once with `lrc-exclude -m "WHY" NODE`, which also updates your pending jobs, so queued chain segments avoid it. Adding it to the group list still needs the user.
-- `EXCLUDE_NODES_FILE=FILE` replaces the group list; `EXCLUDE_NODES_FILE=` drops it. `lrc-excluded-nodes` prints the list in effect.
+- Two lists apply together: the nano group list (`LRC_EXCLUDE_NODES_FILE`, `/global/home/groups/nano/share/excluded_nodes`) and your personal list (`~/.config/nano-lrc-skills/excluded_nodes`). Every command here, `lrc-xbatch` and the CoMoDInO submitters skip both. `lrc-excluded-nodes -v` shows each node's layer.
+- Exclude a node only after it failed a job while SLURM reported it healthy, or `lrc-node-bench` marked it `DEGRADED`: `lrc-exclude add -m "WHY" -e "EVIDENCE" NODE` puts it in your list and in the exclusion of your pending jobs, so queued chain segments avoid it.
+- The group list changes every member's jobs: propose a node to the user, and add it (`add -s`) or remove it (`remove -s`) only with `LRC_EDIT_SHARED=1` after they agreed.
+- Entries are due for a recheck after 30 days. `lrc-exclude list -d` shows due entries; `lrc-exclude recheck -x` benches them against an idle healthy node; the daily housekeeping timer (`lrc-exclude timer on`) does both and removes personal entries that test healthy. Format, history and opt-ins: [references/exclusions.md](references/exclusions.md).

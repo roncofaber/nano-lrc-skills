@@ -23,7 +23,9 @@ lrc_die() { echo "$(basename "$0"): $1" >&2; exit "${2:-2}"; }
 # Nodes of a list file, one per line: "#" starts a comment, commas and blanks separate.
 lrc_list_nodes() {
     [[ -n $1 && -r $1 ]] || return 0
-    sed 's/#.*//' "$1" | tr -s ',\t ' '\n' | grep . || true
+    sed 's/#.*//' "$1" | tr -s ',\t ' '\n' | awk -v f="$1" '
+        /^[A-Za-z0-9][A-Za-z0-9._-]*$/ && /[0-9]/ { print; next }
+        NF { printf "warning: skipping invalid node name \"%s\" in %s\n", $0, f > "/dev/stderr" }' || true
 }
 
 # The excluded nodes as one comma-separated line (nothing if none): the group list (or EXCLUDE_NODES_FILE, which

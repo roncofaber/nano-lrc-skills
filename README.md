@@ -43,7 +43,7 @@ Never edit the shared copy: it belongs to the maintainer and local edits block i
 
 ## Excluded nodes
 
-Nodes that fail jobs or run slow while SLURM calls them healthy go in the group list, `/global/home/groups/nano/share/excluded_nodes` (one node per line, `# who, when, why`). Every script that submits or picks nodes skips them, so one member's finding protects everyone. Each user's personal list (`lrc-exclude`, `~/.config/nano-lrc-skills/excluded_nodes`) is added on top, for nodes not yet agreed for the group list. Set `EXCLUDE_NODES_FILE=FILE` to replace the group list, or `EXCLUDE_NODES_FILE=` to drop it.
+Nodes that fail jobs or run slow while SLURM calls them healthy go in the group list, `/global/home/groups/nano/share/excluded_nodes`, or first in a personal list, `~/.config/nano-lrc-skills/excluded_nodes`. Every script that submits or picks nodes skips both, so one member's finding protects everyone. `lrc-exclude` keeps each entry with its reason, evidence and recheck date, logs removals, and rechecks due entries with a node benchmark, daily if `lrc-exclude timer on` was run. Healthy personal entries are dropped; shared ones are only proposed for removal. Format and options: [skills/lrc-nodes/references/exclusions.md](skills/lrc-nodes/references/exclusions.md). Set `EXCLUDE_NODES_FILE=FILE` to replace the group list, or `EXCLUDE_NODES_FILE=` to drop it.
 
 ## Skills
 
@@ -82,12 +82,12 @@ Every command prints its usage with `-h`.
 |---|---|---|
 | `lrc-partitions` | `lrc-cluster` | your partitions with account, cores per node, QOS and whether they are charged |
 | `lrc-xbatch` | `lrc-cluster` | `sbatch` that skips the excluded nodes and fills in the account and QOS of `-p PART` |
-| `lrc-excluded-nodes` | `lrc-cluster` | the excluded nodes in effect, comma-separated |
+| `lrc-excluded-nodes` | `lrc-cluster` | the excluded nodes in effect, comma-separated; `-v` per node with its layer |
 | `lrc-jobs` | `lrc-cluster` | your queued and running jobs under a folder |
 | `lrc-free-nodes` | `lrc-nodes` | usable idle nodes, pending jobs and free GPUs per partition; `-t` as a table |
 | `lrc-node-window` | `lrc-nodes` | waits for N idle nodes of one partition, then runs queued submissions |
-| `lrc-node-bench` | `lrc-nodes` | A/B benchmark of a suspect node, report of degraded nodes |
-| `lrc-exclude` | `lrc-nodes` | your personal excluded nodes, applied at once to your pending jobs |
+| `lrc-node-bench` | `lrc-nodes` | A/B benchmark of suspect nodes or a job's nodes, report of degraded nodes |
+| `lrc-exclude` | `lrc-nodes` | the excluded-nodes registry: add, remove, list, recheck, daily housekeeping |
 | `lrc-lammps-engine` | `lrc-lammps` | module, resolved executable and sha256 of a LAMMPS build |
 | `lrc-lammps-perf` | `lrc-lammps` | ranks, steps/s and ns/day from LAMMPS logs |
 | `lrc-watchers` | `lrc-mdwatch` | running waits and watchers, last job events, watcher log tails |
