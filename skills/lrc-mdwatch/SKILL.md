@@ -38,6 +38,7 @@ Set in the job comment: `sbatch --comment=mdwatch:stall=30 ...` emits STALLED wh
 
 - `walltime_warn=off` (or `=PCT`) for jobs that stop themselves before the limit, such as chained segments with a LAMMPS `timer timeout`: every segment would otherwise raise a meaningless NEAR_TIMEOUT. A real overrun still ends as TIMEOUT.
 - `pend_warn=HOURS` emits PENDING_TOO_LONG once when a job has been eligible but pending that long; time waiting on a dependency or `--begin` does not count. The event carries SLURM's pending `reason` (e.g. `ReqNodeNotAvail`): use it on charged or multi-node jobs that may never start.
+- `rate=STEPS_PER_S` (LAMMPS) emits SLOW once when the newest LAMMPS log under the workdir runs more than 25% below that rate after a 10-minute warm-up; the event names the nodes. Set the rate from a measured run below the spread of healthy nodes (lr6 nodes differ by about 17%), then benchmark the nodes (`lrc-node-bench submit PART job:JOBID GOOD`, `lrc-nodes`) before excluding any. `lammps` (implied by `rate=`) adds the load imbalance of the timing breakdown to the terminal event: `pair_varavg` or `kspace_varavg` above about 200, or `max_over_avg` above 2, points at a slow node.
 
 ## Failure diagnosis (optional)
 
