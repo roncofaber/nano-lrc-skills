@@ -7,6 +7,8 @@
 # only "WINDOW PART n1,n2,..." on stdout (and logs it) and exits 0; it exits 124 on timeout.
 # With -q, each window instead runs the first line of QUEUE_FILE with bash (WINDOW_PARTITION and WINDOW_NODES set),
 # removes it, logs "RUN cmd", its output and "EXIT rc cmd", and keeps watching until the queue is empty (exit 0).
+# With -l, the watcher's PID is in LOGFILE.pid while it runs: stop it with kill "$(cat LOGFILE.pid)". A second watcher
+# on the same log is refused (exit 2) while the first is alive.
 set -euo pipefail
 [[ ${1:-} == -h || ${1:-} == --help ]] && { sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; exit 0; }
 need="" parts="" exclude_file="" queue="" interval=300 timeout=172800 log=/dev/stderr
@@ -26,6 +28,17 @@ nodes=$(lrc_excluded_nodes) || exit 2
 for node in ${nodes//,/ }; do excluded[$node]=1; done
 
 log_line() { echo "$(date +%FT%T) $1" >> "$log"; }
+
+if [[ $log != /dev/stderr ]]; then
+    pidfile=$log.pid
+    if [[ -s $pidfile ]] && kill -0 "$(cat "$pidfile")" 2>/dev/null; then
+        echo "lrc-node-window: watcher $(cat "$pidfile") already uses $log" >&2
+        exit 2
+    fi
+    echo $$ > "$pidfile"
+    trap 'rm -f "$pidfile"' EXIT
+fi
+trap 'log_line "stopped by signal"; exit 143' TERM INT HUP
 
 start=$SECONDS
 while :; do
@@ -64,5 +77,5 @@ while :; do
         log_line "timeout after ${timeout}s"
         exit 124
     fi
-    sleep "$interval"
+    sleep "$interval" & wait $!
 done
