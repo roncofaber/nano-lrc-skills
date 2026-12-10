@@ -19,6 +19,7 @@ The tools are commands on PATH, linked into `~/.local/bin` by the skills' `insta
 | `lrc-xbatch [sbatch options] SCRIPT` | `xbatch.sh` | `sbatch` that skips the excluded nodes and fills in the account and QOS of `-p PART` |
 | `lrc-excluded-nodes` | `excluded_nodes.sh` | the excluded nodes as one comma-separated list (`lrc-nodes`) |
 | `lrc-jobs [DIR]` | `jobs.sh` | your queued and running jobs whose working directory is under DIR |
+| `lrc-resubmit [-n] JOBID...` | `resubmit.sh` | resubmit pending jobs with their edited batch script |
 
 Site defaults (excluded-nodes list, preferred account, default partition, LAMMPS module) live in the repo's `etc/site.conf`; override them in `~/.config/nano-lrc-skills/config` or the environment.
 
@@ -40,8 +41,8 @@ Site defaults (excluded-nodes list, preferred account, default partition, LAMMPS
 ## Submitting
 
 - Start from [assets/mpi_cpu.sbatch](assets/mpi_cpu.sbatch) and pick the partition at submission (`lrc-xbatch -p etna_c40 ...`). It takes whole nodes and runs one bound rank per allocated core; size `--time` from measured throughput, `$(( SLURM_CPUS_ON_NODE * SLURM_NNODES ))`: never hard-code 24. Use fewer ranks only for a measured reason, and record it.
-- Submit with `lrc-xbatch` (`lrc-nodes` for the excluded-nodes list). Find a project's jobs with `lrc-jobs DIR`. Never hold `salloc` sessions for real work: they block the session and die with it.
-- One job per configuration: independent rank counts or parameter points are separate jobs or a job array (`sbatch --array`), never a loop or a set of programs inside one allocation. Dependent steps of one calculation go in one job (a chain script).
+- Submit with `lrc-xbatch`. Never hold `salloc` sessions for real work: they block the session and die with it.
+- One job per configuration: independent rank counts or parameter points are separate jobs or a job array (`sbatch --array`), never a loop inside one allocation. Dependent steps of one calculation go in one job (a chain script).
 - Never sleep-poll `squeue`: use `mdwatch` (`lrc-mdwatch`) if on PATH, else check back later.
 - Project data goes on `/global/scratch/users/$USER/`, not `$HOME`; record findings in the project's `AGENTS.md`.
 - At most 100 jobs pending plus running; never traverse shared filesystems unbounded; find software with `module spider` ([references/agents.md](references/agents.md)).
@@ -53,7 +54,7 @@ Unbound ranks run up to 14x slower on etna.
 - OpenMPI: `mpirun --bind-to core --map-by core -np N EXE`; across nodes `--map-by ppr:CORES:node --bind-to core`.
 - Intel MPI: `I_MPI_PIN=1 I_MPI_PIN_DOMAIN=core`; check the pin map once with `I_MPI_DEBUG=4`.
 - `export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1` unless the code is deliberately hybrid.
-- Never launch MPI ranks with `srun` on etna: it does not bind (`--cpu-bind=cores` is ignored), OpenMPI then pins every rank to core 0 and runs about 1000x slower. Coupled replicas (e.g. shared-bias metadynamics walkers) use one `mpirun` with LAMMPS `-partition` (`comodino-metadynamics`).
+- Never launch MPI ranks with `srun` on etna: it does not bind (even with `--cpu-bind=cores`), so every rank lands on core 0, about 1000x slower. Coupled replicas (e.g. shared-bias metadynamics walkers) use one `mpirun` with LAMMPS `-partition` (`comodino-metadynamics`).
 
 ## sbatch gotchas
 
