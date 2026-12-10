@@ -374,6 +374,7 @@ LRC_ALLOW_CHARGED=1 exc recheck -x >/dev/null
 grep -q -- "--deadline=now+30minutes" "$tmp/xstate/rechecks.tsv"; check "recheck jobs carry a deadline" "$?" "0"
 printf '#!/bin/bash\necho "$*" >> "%s"\n' "$tmp/scancel.log" > "$fake/scancel"; chmod +x "$fake/scancel"
 check "pending recheck is cancelled" "$(FAKE_PENDING=1 exc housekeep | grep -c 'did not start') $(wc -l < "$tmp/scancel.log")" "1 1"
+check "housekeep skips while another holds its lock" "$( (flock 7; exc housekeep) 7> "$tmp/xstate/housekeep.lock" | grep -c "another housekeep is running")" "1"
 LRC_ALLOW_CHARGED=1 exc recheck -x >/dev/null
 d=$(cut -f4 "$tmp/xstate/rechecks.tsv")
 check "recheck submits once and records it" "$(wc -l < "$tmp/xstate/rechecks.tsv") $(exc recheck | wc -l)" "1 0"
