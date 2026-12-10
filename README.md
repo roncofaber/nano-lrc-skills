@@ -102,6 +102,7 @@ Every command prints its usage with `-h`.
 | `lrc-xbatch` | `lrc-cluster` | `sbatch` that skips the excluded nodes and fills in the account and QOS of `-p PART` |
 | `lrc-excluded-nodes` | `lrc-cluster` | the excluded nodes in effect, comma-separated; `-v` per node with its layer |
 | `lrc-jobs` | `lrc-cluster` | your queued and running jobs under a folder |
+| `lrc-resubmit` | `lrc-cluster` | resubmit pending jobs with their current batch script, keeping options and dependencies |
 | `lrc-free-nodes` | `lrc-nodes` | usable idle nodes, pending jobs and free GPUs per partition; `-t` as a table |
 | `lrc-node-window` | `lrc-nodes` | waits for N idle nodes of one partition, then runs queued submissions |
 | `lrc-node-bench` | `lrc-nodes` | A/B benchmark of suspect nodes or a job's nodes, report of degraded nodes |

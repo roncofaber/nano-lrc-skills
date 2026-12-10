@@ -484,6 +484,41 @@ bash "$bk" validate >/dev/null 2>&1; check "bk.sh validate needs a file" "$?" "2
 bash "$bk" bogus >/dev/null 2>&1; check "bk.sh unknown command rejected" "$?" "2"
 rm "$fake/curl"
 
+# lrc-resubmit: pending 11 <- 12 <- 13 chain, 20 waits on 12 with afterok
+rfake="$tmp/rfake" && mkdir -p "$rfake" "$tmp/rwd" && export RLOG="$tmp/rlog"
+cat > "$rfake/squeue" <<'SH'
+#!/bin/bash
+declare -A dep=([11]="" [12]="afterany:11(unfulfilled)" [13]="afterany:12(unfulfilled)")
+if [[ $* == *--me* ]]; then printf '%s\n' "11 (null)" "12 ${dep[12]}" "13 ${dep[13]}" "20 afterok:12(unfulfilled),afterany:9(unfulfilled)"; exit; fi
+a="$*"; j=${a#*-j }; j=${j%% *}
+case $* in *'%T %r'*) echo "PENDING ${FAKE_REASON:-Dependency}" ;; *%K*) echo N/A ;; *%E*) echo "${dep[$j]:-(null)}" ;; *%T*) echo PENDING ;; esac
+SH
+cat > "$rfake/sacct" <<SH
+#!/bin/bash
+echo "sbatch --parsable -p lr6 -N 2 -d afterany:9 --comment=mdwatch:stall=90 run.sbatch|$tmp/rwd"
+SH
+cat > "$rfake/sbatch" <<'SH'
+#!/bin/bash
+n=$(( $(grep -c ^sbatch "$RLOG" 2>/dev/null) + 1 ))
+echo "sbatch $PWD $*" >> "$RLOG"
+[[ $n == "${FAKE_FAIL:-}" ]] && exit 1
+echo "$(( 100 + n ));cluster"
+SH
+printf '#!/bin/bash\necho "$(basename "$0") $*" >> "$RLOG"\n' > "$rfake/scontrol"
+cp "$rfake/scontrol" "$rfake/scancel"
+chmod +x "$rfake"/*
+rsub() { PATH="$rfake:$PATH" "$repo/bin/lrc-resubmit" "$@"; }
+check "resubmit dry run changes nothing" "$(rsub -n 11-13 >/dev/null; cat "$RLOG" 2>/dev/null)" ""
+out=$(rsub 11-13)
+check "resubmit maps old to new jobs" "$(head -3 <<< "$out" | tr '\n' ' ')" "11 101 12 102 13 103 "
+check "resubmit chains the new jobs and keeps options" "$(grep ^sbatch "$RLOG" | sed -n 2p)" "sbatch $tmp/rwd --parsable --dependency=afterany:101 -p lr6 -N 2 --comment=mdwatch:stall=90 run.sbatch"
+check "resubmit repoints other dependents" "$(grep -c 'scontrol update JobId=20 Dependency=afterok:102,afterany:9' "$RLOG")" "1"
+check "resubmit holds first and cancels last" "$(sed -n '1p;$p' "$RLOG" | cut -d' ' -f1-2 | tr '\n' ' ')" "scontrol hold scancel 11 "
+rm "$RLOG"
+FAKE_FAIL=2 rsub 11-13 >/dev/null 2>&1; check "resubmit failure exits 1" "$?" "1"
+check "resubmit failure cancels the new jobs and releases the old" "$(grep -E '^(scancel|scontrol release)' "$RLOG" | tr '\n' ' ')" "scancel 101 scontrol release 11 scontrol release 12 scontrol release 13 "
+rm "$RLOG"; unset RLOG
+
 # install.sh --personal
 phome="$tmp/phome" && mkdir -p "$phome"
 HOME="$phome" USER=jdoe "$repo/install.sh" --personal >/dev/null
