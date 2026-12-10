@@ -19,16 +19,16 @@ procs() {
 [[ ${1:-} == -h || ${1:-} == --help ]] && { sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; exit 0; }
 source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../../../lib/lrc.sh"
 
-# one line per registry entry: "STATE ENTRY" with STATE alive, dead-rebooted, dead-crashed, dead-unreachable or stopped
+# one line per registry entry: "STATE ENTRY" with STATE alive, dead-rebooted, dead-crashed, unreachable or stopped
 registry_states() {
-    local e st host boot_id pid signalled
+    local e st host boot_id pid pid_start signalled
     for e in "$(lrc_registry_dir)"/*.watcher; do
         [[ -e $e ]] || continue
-        read -r host boot_id pid signalled < <(set +u; source "$e"; echo "$host $boot_id $pid ${signalled:-}")
-        st=$(lrc_watcher_state "$host" "$pid")
+        IFS='|' read -r host boot_id pid pid_start signalled < <(set +u; source "$e"; echo "$host|$boot_id|$pid|${pid_start:-}|${signalled:-}")
+        st=$(lrc_watcher_state "$host" "$pid" "$pid_start")
         case $st in
             alive) echo "alive $e" ;;
-            unreachable) echo "dead-unreachable $e" ;;
+            unreachable) echo "unreachable $e" ;;
             *) if [[ ${st#dead } != "$boot_id" ]]; then echo "dead-rebooted $e"
                elif [[ -n $signalled ]]; then echo "stopped $e"
                else echo "dead-crashed $e"; fi ;;
@@ -49,6 +49,7 @@ restore() {
           case $st in
               alive) echo "alive: $log on $host (PID $pid)"; exit 0 ;;
               stopped) echo "forgotten: $log (stopped with kill on $host)"; [[ $dry ]] || rm -f "$e"; exit 0 ;;
+              unreachable) echo "skipped: $log (cannot reach $host to check PID $pid; restore there, or stop it first)"; exit 0 ;;
           esac
           remaining=$(( started + timeout - now ))
           q=""; for (( i = 0; i < ${#args[@]}; i++ )); do [[ ${args[i]} == -q ]] && q=${args[i+1]}; done
@@ -63,7 +64,7 @@ restore() {
           done
           [[ $t_set ]] || new+=(-t "$remaining")
           cd "$cwd" || { echo "cannot restore $log: $cwd is gone"; exit 0; }
-          setsid nohup "$script" "${new[@]}" > /dev/null 2>&1 < /dev/null &
+          setsid nohup "$script" "${new[@]}" > /dev/null 2>&1 < /dev/null 8>&- &
           newpid=$!
           # hold the lock until the new watcher has registered, so a restore on another node sees it alive
           for (( i = 0; i < 60; i++ )); do

@@ -224,7 +224,18 @@ check "restored watcher runs with the remaining timeout" "$(tr '\0' ' ' < "/proc
 sed -i 's/^host=.*/host=other-login-node/' "$(entry)"
 nwin -n 9 -p big -q "$tmp/rq" -l "$tmp/r.log" -i 30 -t 600 >/dev/null 2>&1; rc=$?
 check "watcher alive on another login node blocks a second one" "$rc" "2"
+printf '#!/bin/bash\nexit 255\n' > "$fake/ssh"
+check "watcher on an unreachable login node is not restored" "$(restore | cut -d: -f1) $(epid)" "skipped $newpid"
+printf '#!/bin/bash\nbash -c "${@: -1}"\n' > "$fake/ssh"
 kill "$newpid"; for _ in $(seq 25); do kill -0 "$newpid" 2>/dev/null || break; sleep 0.2; done; rm -f "$(entry)"
+# started through the lrc-node-window link, as agents do: still alive to restore and to a second watcher
+ln -s "$window" "$tmp/lrc-node-window"
+PATH="$fake:$PATH" "$tmp/lrc-node-window" -n 9 -p big -q "$tmp/rq" -l "$tmp/r.log" -i 30 -t 600 >/dev/null 2>&1 & wpid=$!
+for _ in $(seq 25); do [[ -n $(entry) ]] && break; sleep 0.2; done
+check "watcher started through the link is alive to restore" "$(restore | cut -d: -f1)" "alive"
+nwin -n 9 -p big -q "$tmp/rq" -l "$tmp/r.log" -i 30 -t 600 >/dev/null 2>&1; rc=$?
+check "and a second watcher on its log is refused" "$rc" "2"
+kill "$(epid)"; wait "$wpid" 2>/dev/null; rm -f "$(entry)"
 
 # partitions.sh
 part() { PATH="$fake:$PATH" bash "$repo/skills/lrc-cluster/scripts/partitions.sh" "$@"; }

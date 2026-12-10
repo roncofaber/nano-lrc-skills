@@ -100,12 +100,22 @@ lrc_registry_entry() { echo "$(lrc_registry_dir)/$(printf '%s' "$1" | md5sum | c
 lrc_boot_id() { cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown; }
 
 # "alive", "dead BOOT_ID" or "unreachable" for watcher PID on HOST (ssh for another host)
+# start time of a process in clock ticks since boot, or nothing; with the boot id it names one process
+lrc_pid_start() { sed -n 's/.*) [A-Za-z] \([0-9-]* \)\{18\}\([0-9]*\) .*/\2/p' "/proc/$1/stat" 2>/dev/null; }
+
+# lrc_watcher_state HOST PID [PID_START]: alive when that PID runs a node window watcher (started at PID_START
+# when given), else "dead BOOT_ID" or "unreachable"
 lrc_watcher_state() {
-    local host=$1 pid=$2 probe out
-    probe="b=\$(cat /proc/sys/kernel/random/boot_id 2>/dev/null); if grep -qa node_window /proc/$pid/cmdline 2>/dev/null; then echo alive; else echo dead \$b; fi"
+    local host=$1 pid=$2 start=${3:-} probe out
+    if [[ $start =~ ^[0-9]+$ ]]; then
+        probe="b=\$(cat /proc/sys/kernel/random/boot_id 2>/dev/null); s=\$(sed -n 's/.*) [A-Za-z] \\([0-9-]* \\)\\{18\\}\\([0-9]*\\) .*/\\2/p' /proc/$pid/stat 2>/dev/null); if [ \"\$s\" = $start ]; then echo alive; else echo dead \$b; fi"
+    else
+        probe="b=\$(cat /proc/sys/kernel/random/boot_id 2>/dev/null); if grep -qaE 'node[_-]window' /proc/$pid/cmdline 2>/dev/null; then echo alive; else echo dead \$b; fi"
+    fi
     if [[ $host == "$(hostname -s)" || $host == "$(hostname)" ]]; then
         out=$(bash -c "$probe")
     else
+        [[ $host == *.* || -z $(hostname -d 2>/dev/null) ]] || host="$host.$(hostname -d)"
         out=$(timeout 15 ssh -o BatchMode=yes -o ConnectTimeout=5 -o LogLevel=ERROR "$host" "$probe" 2>/dev/null | tail -n 1) || out=""
     fi
     [[ $out == alive || $out == dead* ]] && echo "$out" || echo unreachable
