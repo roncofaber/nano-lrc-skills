@@ -7,7 +7,7 @@ compatibility: Requires a Lawrencium (LBL LRC) account in the nano group; SLURM,
 
 # mdwatch on Lawrencium
 
-[mdwatch](https://github.com/roncofaber/mdwatch) polls your jobs every minute from a user timer and writes one JSON event per state change to `~/.local/state/mdwatch/events/`: SUBMITTED, STARTED, REQUEUED, PENDING_TOO_LONG (opt-in), DEPENDENCY_NEVER_SATISFIED, NEAR_TIMEOUT (90% of walltime), STALLED (opt-in), then the terminal state (FINISHED, FAILED, TIMEOUT, CANCELLED, OUT_OF_MEMORY, NODE_FAIL, ...). Terminal events carry the workdir, output paths, `time_used`, `cpu_efficiency` and `max_rss`: use them to size `--time` and `--mem`.
+[mdwatch](https://github.com/roncofaber/mdwatch) polls your jobs every minute from a user timer and writes one JSON event per state change to `~/.local/state/mdwatch/events/`: SUBMITTED, STARTED, REQUEUED, PENDING_TOO_LONG (opt-in), DEPENDENCY_NEVER_SATISFIED, NEAR_TIMEOUT (90% of walltime), STALLED, SLOW and SHORT_OF_TARGET (opt-in), then the terminal state (FINISHED, FAILED, TIMEOUT, CANCELLED, OUT_OF_MEMORY, NODE_FAIL, ...). Terminal events carry the workdir, output paths, `time_used`, `cpu_efficiency` and `max_rss`: use them to size `--time` and `--mem`.
 
 Install once per user: `/global/home/groups/nano/share/mdwatch/bin/mdwatch install`, then `mdwatch status`.
 
@@ -36,11 +36,11 @@ Agent background commands can die silently, with no output and no notification. 
 
 Set in the job comment: `sbatch --comment=mdwatch:stall=30 ...` emits STALLED when nothing under the workdir or the job's output changed for 30 minutes. If the program writes outside the submit directory, add `watch=PATH`, or the job is falsely reported STALLED. `agent=off` skips the diagnosis agent, `notify=off` silences push notifications, `off` ignores the job. Combine options with commas.
 
-- `walltime_warn=off` (or `=PCT`) for jobs that stop themselves before the limit, such as chained segments with a LAMMPS `timer timeout`: every segment would otherwise raise a meaningless NEAR_TIMEOUT. A real overrun still ends as TIMEOUT.
-- `pend_warn=DUR` (`N` or `Nh` hours, `Nm` minutes) or `pend_warn=PCT%[:MIN[:MAX]]` (percent of the time limit, clamped; e.g. `pend_warn=25%:1h:12h`) emits PENDING_TOO_LONG once when a job has been eligible but pending that long; time waiting on a dependency or `--begin` does not count. The event carries SLURM's pending `reason`. Decimals such as `1.5` are invalid and listed by `mdwatch status`; `MDWATCH_PEND_WARN` sets a default, `pend_warn=off` overrides it.
-- DEPENDENCY_NEVER_SATISFIED fires for every job as soon as its pending reason becomes `DependencyNeverSatisfied` (an `afterok` target failed). SLURM keeps such jobs pending forever unless the cluster sets `kill_invalid_depend`: fix the dependency (`scontrol update JobId=... Dependency=...`) or cancel the chain.
-- `rate=STEPS_PER_S` (LAMMPS) emits SLOW once when the newest LAMMPS log under the workdir runs more than 25% below that rate after a 10-minute warm-up; the event names the nodes. Set the rate from a measured run below the spread of healthy nodes (lr6 nodes differ by about 17%), then benchmark the nodes (`lrc-node-bench submit PART job:JOBID GOOD`, `lrc-nodes`) before excluding any. `lammps` (implied by `rate=`) adds the load imbalance of the timing breakdown to the terminal event: `pair_varavg` or `kspace_varavg` above about 200, or `max_over_avg` above 2, points at a slow node.
-- `probe=NAME` switches `rate=` and the terminal figures from LAMMPS to another program's probe, an executable in `~/.config/mdwatch/probes.d/` or mdwatch `probes/` (interface in the mdwatch README, Probes). For a new program, write a probe instead of parsing its logs in the agent.
+- `walltime_warn=off` on jobs that stop themselves before the limit (chained segments with a LAMMPS `timer timeout`).
+- `pend_warn=DUR|PCT%[:MIN[:MAX]]` (e.g. `25%:1h:12h`) emits PENDING_TOO_LONG on charged or multi-node jobs that may never start. DEPENDENCY_NEVER_SATISFIED fires for any job whose `afterok` target failed: SLURM keeps it pending forever.
+- `rate=STEPS_PER_S` emits SLOW below an expected rate; `target` emits SHORT_OF_TARGET when the measured rate projects a run that must finish in this job to stop before its target step, with no baseline needed. `probe=NAME` reads another program than LAMMPS: write a probe instead of parsing its logs in the agent.
+
+Forms, thresholds, node checks and the probe interface: [references/job-options.md](references/job-options.md).
 
 ## Failure diagnosis (optional)
 
