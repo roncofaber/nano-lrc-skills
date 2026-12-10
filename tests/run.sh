@@ -509,10 +509,11 @@ cp "$rfake/scontrol" "$rfake/scancel"
 chmod +x "$rfake"/*
 rsub() { PATH="$rfake:$PATH" "$repo/bin/lrc-resubmit" "$@"; }
 check "resubmit dry run changes nothing" "$(rsub -n 11-13 >/dev/null; cat "$RLOG" 2>/dev/null)" ""
-out=$(rsub 11-13)
+out=$(rsub -r chain.jobs 11-13)
 check "resubmit maps old to new jobs" "$(head -3 <<< "$out" | tr '\n' ' ')" "11 101 12 102 13 103 "
 check "resubmit chains the new jobs and keeps options" "$(grep ^sbatch "$RLOG" | sed -n 2p)" "sbatch $tmp/rwd --parsable --dependency=afterany:101 -p lr6 -N 2 --comment=mdwatch:stall=90 run.sbatch"
 check "resubmit repoints other dependents" "$(grep -c 'scontrol update JobId=20 Dependency=afterok:102,afterany:9' "$RLOG")" "1"
+check "resubmit appends new ids to the record file" "$(cut -d' ' -f1-2 "$tmp/rwd/chain.jobs" | tr '\n' ' ')" "101 resubmitted_from=11 102 resubmitted_from=12 103 resubmitted_from=13 "
 check "resubmit holds first and cancels last" "$(sed -n '1p;$p' "$RLOG" | cut -d' ' -f1-2 | tr '\n' ' ')" "scontrol hold scancel 11 "
 rm "$RLOG"
 FAKE_FAIL=2 rsub 11-13 >/dev/null 2>&1; check "resubmit failure exits 1" "$?" "1"

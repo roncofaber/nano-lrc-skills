@@ -4,15 +4,17 @@
 # sbatch line (sacct SubmitLine) from its working directory, its current dependency and user hold. Dependencies on
 # a replaced job, among the replacements and in your other pending jobs, move to its replacement. The old jobs are
 # held first and cancelled last; if any step fails, the new jobs are cancelled and the old ones restored.
-# usage: lrc-resubmit [-n] JOBID|FIRST-LAST...
-#   -n   print what would be done, change nothing
+# usage: lrc-resubmit [-n] [-r FILE] JOBID|FIRST-LAST...
+#   -n        print what would be done, change nothing
+#   -r FILE   append "NEW resubmitted_from=OLD submitted=TIME" to FILE in each job's working directory, e.g. a
+#             chain's job list
 # Output: one "OLD NEW" line per replaced job, then "dependent JOBID: OLD_DEP -> NEW_DEP" lines.
 # The new jobs run with the caller's environment. Array jobs and submit lines with quoted spaces are refused.
 set -euo pipefail
 shopt -s extglob
 usage() { sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; exit "${1:-0}"; }
-dry=0
-while getopts "nh" o; do case $o in n) dry=1 ;; h) usage ;; *) usage 2 >&2 ;; esac; done
+dry=0 record=""
+while getopts "nr:h" o; do case $o in n) dry=1 ;; r) record=$OPTARG ;; h) usage ;; *) usage 2 >&2 ;; esac; done
 shift $((OPTIND - 1))
 (( $# )) || usage 2 >&2
 source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../../../lib/lrc.sh"
@@ -91,6 +93,7 @@ if (( dry )); then
     done
     for j in ${dependents[@]+"${dependents[@]}"}; do echo "dependent $j: ${dep[$j]} -> $(remap "${dep[$j]}")"; done
     echo "then cancel ${ids[*]}"
+    [[ -n $record ]] && for j in "${order[@]}"; do echo "append to ${wdir[$j]}/$record: NEW$j resubmitted_from=$j"; done
     exit 0
 fi
 
@@ -120,5 +123,8 @@ for j in ${dependents[@]+"${dependents[@]}"}; do
     updated+=("$j")
 done
 scancel "${ids[@]}"
-for j in "${order[@]}"; do echo "$j ${new[$j]}"; done
+for j in "${order[@]}"; do
+    echo "$j ${new[$j]}"
+    [[ -n $record ]] && { echo "${new[$j]} resubmitted_from=$j submitted=$(date -Is)" >> "${wdir[$j]}/$record" || echo "lrc-resubmit: could not append to ${wdir[$j]}/$record" >&2; }
+done
 for j in ${dependents[@]+"${dependents[@]}"}; do echo "dependent $j: ${dep[$j]} -> $(remap "${dep[$j]}")"; done
