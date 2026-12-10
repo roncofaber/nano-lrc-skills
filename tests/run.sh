@@ -281,6 +281,10 @@ check "session summary silent with nothing to report" "$(sess)" ""
 now=$(date -u +%FT%TZ)
 printf '%s  FINISHED      job 1  ok\n%s  FAILED        job 2  bad\n2000-01-01T00:00:00Z  FAILED  job 3  old\n' "$now" "$now" > "$tmp/events.txt"
 check "session summary lists recent problems only" "$(sess | grep -c 'job [123] ')" "1"
+printf '#!/bin/bash\ncat "%s/ps.txt"\n' "$tmp" > "$sfake/ps"
+printf '%s\n' "  11  01:00 /bin/bash /x/bin/lrc-node-window -n 6 -l /x/w.log" "  12  01:00 bash /x/bin/mdwatch wait 5 --timeout 9" \
+    "  13  00:07 opencode run Task: restore my mdwatch wait and node-window watcher" > "$tmp/ps.txt"
+check "watcher list ignores an agent whose prompt names them" "$(PATH="$sfake:$PATH" bash "$repo/skills/lrc-mdwatch/scripts/watchers.sh" | sed -n '2,/^==/p' | awk '$1 ~ /^[0-9]+$/ {print $1}' | tr '\n' ' ')" "11 12 "
 
 # excluded_nodes.sh
 ex="$repo/skills/lrc-cluster/scripts/excluded_nodes.sh"

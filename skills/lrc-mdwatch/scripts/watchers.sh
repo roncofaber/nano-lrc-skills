@@ -6,10 +6,16 @@
 #                                 when you have no jobs, watchers or recent job problems
 # A wait you expected but that is not listed has died: re-attach it.
 set -euo pipefail
+# match the command, not the whole argument list: an agent whose prompt mentions "node-window" is not a watcher
+procs() {
+    ps -u "$USER" -o pid=,etime=,args= | awk -v want="$1" '{
+        cmd = $3; if (cmd ~ /(^|\/)(bash|sh)$/) cmd = $4
+        if ((want ~ /wait/ && cmd ~ /(^|\/)mdwatch$/ && ($4 == "wait" || $5 == "wait")) || cmd ~ /(^|\/)lrc-node-window$|node_window\.sh$/) print }'
+}
 [[ ${1:-} == -h || ${1:-} == --help ]] && { sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; exit 0; }
 
 if [[ ${1:-} == --session ]]; then
-    watchers=$(ps -u "$USER" -o pid=,etime=,args= | grep -E 'node[_-]window' | grep -v grep | awk '{
+    watchers=$(procs window | awk '{
         out = "PID " $1 ", up " $2 ":"
         for (i = 3; i < NF; i++) if ($i ~ /^-[nqlt]$/) out = out " " $i " " $(i + 1)
         print out }' || true)
@@ -30,7 +36,7 @@ if [[ ${1:-} == --session ]]; then
     exit 0
 fi
 echo "== running watchers"
-ps -u "$USER" -o pid=,etime=,args= | grep -E 'mdwatch wait|node[_-]window' | grep -v grep || echo "(none)"
+out=$(procs wait); echo "${out:-(none)}"
 echo "== last job events"
 if command -v mdwatch >/dev/null; then mdwatch events 20; else echo "(mdwatch not on PATH)"; fi
 if command -v lrc-exclude >/dev/null && due=$(lrc-exclude list -d 2>/dev/null) && (( $(wc -l <<< "$due") > 1 )); then
