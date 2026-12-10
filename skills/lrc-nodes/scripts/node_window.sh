@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC1090,SC2154  # registry entries are sourced and assign host, pid, started, timeout, cwd, script, args
 # Wait until N usable idle nodes are free in one partition, then print the partition and node list.
 # usage: lrc-node-window -n N -p PART[,PART...] [-x EXCLUDE_FILE] [-q QUEUE_FILE] [-i SECONDS] [-t SECONDS] [-l LOGFILE]
 # Defaults: -i 300 -t 172800, readings to stderr (or -l LOGFILE); -x replaces the excluded-nodes list. Counts only nodes in the exact "idle"
@@ -8,8 +9,11 @@
 # With -q, each window instead runs the first line of QUEUE_FILE with bash (WINDOW_PARTITION and WINDOW_NODES set),
 # removes it, logs "RUN cmd", its output and "EXIT rc cmd", and keeps watching until the queue is empty (exit 0).
 # With -l, the watcher's PID is in LOGFILE.pid while it runs: stop it with kill "$(cat LOGFILE.pid)". A second watcher
-# on the same log is refused (exit 2) while the first is alive.
+# on the same log is refused (exit 2) while the first is alive, on any login node. With -l the watcher is also
+# registered on NFS, so one lost with its login node (reboot) can be restarted elsewhere with lrc-watchers --restore;
+# a watcher stopped with kill is not restored.
 set -euo pipefail
+argv=("$@")
 [[ ${1:-} == -h || ${1:-} == --help ]] && { sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; exit 0; }
 need="" parts="" exclude_file="" queue="" interval=300 timeout=172800 log=/dev/stderr
 while getopts "n:p:x:q:i:t:l:" opt; do
@@ -29,16 +33,32 @@ for node in ${nodes//,/ }; do excluded[$node]=1; done
 
 log_line() { echo "$(date +%FT%T) $1" >> "$log"; }
 
+signalled=""
 if [[ $log != /dev/stderr ]]; then
-    pidfile=$log.pid
-    if [[ -s $pidfile ]] && kill -0 "$(cat "$pidfile")" 2>/dev/null; then
+    log=$(readlink -f "$log")
+    pidfile=$log.pid entry=$(lrc_registry_entry "$log")
+    if [[ -s $entry ]]; then
+        other=$(set +u; source "$entry"; [[ $pid != "$$" ]] && echo "$host $pid")
+        if [[ -n $other ]] && [[ $(lrc_watcher_state $other) == alive ]]; then
+            echo "lrc-node-window: watcher ${other#* } on ${other%% *} already uses $log" >&2
+            exit 2
+        fi
+    fi
+    if [[ -s $pidfile ]] && kill -0 "$(cat "$pidfile")" 2>/dev/null && grep -qa node_window "/proc/$(cat "$pidfile")/cmdline" 2>/dev/null; then
         echo "lrc-node-window: watcher $(cat "$pidfile") already uses $log" >&2
         exit 2
     fi
     echo $$ > "$pidfile"
-    trap 'rm -f "$pidfile"' EXIT
+    mkdir -p "$(lrc_registry_dir)"
+    {
+        printf 'host=%q\nboot_id=%q\npid=%q\nstarted=%q\ntimeout=%q\ncwd=%q\nlog=%q\nscript=%q\n' \
+            "$(hostname -s)" "$(lrc_boot_id)" "$$" "$(date +%s)" "$timeout" "$PWD" "$log" "$(readlink -f "$0")"
+        printf 'args=('; printf '%q ' "${argv[@]}"; printf ')\n'
+    } > "$entry.tmp" && mv "$entry.tmp" "$entry"
+    # a normal end removes the entry; a signal (kill, or a reboot) leaves it marked for lrc-watchers --restore
+    trap 'rm -f "$pidfile"; if [[ -n $signalled ]]; then echo "signalled=$(date +%s)" >> "$entry"; else rm -f "$entry"; fi' EXIT
 fi
-trap 'log_line "stopped by signal"; exit 143' TERM INT HUP
+trap 'signalled=1; log_line "stopped by signal"; exit 143' TERM INT HUP
 
 start=$SECONDS
 while :; do

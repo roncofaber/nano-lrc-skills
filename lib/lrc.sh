@@ -92,3 +92,22 @@ lrc_partition() {
     fi
     echo "$line"
 }
+
+# Watcher registry: one entry per lrc-node-window log, on NFS, so a watcher lost with its login node can be
+# restored on another (lrc-watchers --restore). Entries are bash assignments written with printf %q.
+lrc_registry_dir() { echo "${XDG_STATE_HOME:-$HOME/.local/state}/nano-lrc-skills/watchers"; }
+lrc_registry_entry() { echo "$(lrc_registry_dir)/$(printf '%s' "$1" | md5sum | cut -c1-16).watcher"; }
+lrc_boot_id() { cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown; }
+
+# "alive", "dead BOOT_ID" or "unreachable" for watcher PID on HOST (ssh for another host)
+lrc_watcher_state() {
+    local host=$1 pid=$2 probe out
+    probe="b=\$(cat /proc/sys/kernel/random/boot_id 2>/dev/null); if grep -qa node_window /proc/$pid/cmdline 2>/dev/null; then echo alive; else echo dead \$b; fi"
+    if [[ $host == "$(hostname -s)" || $host == "$(hostname)" ]]; then
+        out=$(bash -c "$probe")
+    else
+        out=$(timeout 15 ssh -o BatchMode=yes -o ConnectTimeout=5 -o LogLevel=ERROR "$host" "$probe" 2>/dev/null | tail -n 1) || out=""
+    fi
+    [[ $out == alive || $out == dead* ]] && echo "$out" || echo unreachable
+}
+

@@ -3,6 +3,7 @@ set -u
 export EXCLUDE_NODES_FILE= LRC_PERSONAL_EXCLUDE_FILE= LRC_CONFIG=/dev/null COMODINO_ENV_BIN=/env/bin
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 tmp="$(mktemp -d)"
+export XDG_STATE_HOME="$tmp/xdg-state"
 trap 'rm -rf "$tmp"' EXIT
 failures=0 total=0
 
@@ -197,6 +198,34 @@ printf 'false\n' > "$tmp/queue"
 nwin -n 2 -p big -q "$tmp/queue" -l "$tmp/q.log" -i 0 -t 5 >/dev/null
 grep -q "EXIT 1 false" "$tmp/q.log"; check "failed queue command logged" "$?" "0"
 
+# watcher registry: kill is forgotten, a reboot is restored with the remaining timeout, a live remote watcher blocks
+watchers="$repo/skills/lrc-mdwatch/scripts/watchers.sh"
+printf '#!/bin/bash\nbash -c "${@: -1}"\n' > "$fake/ssh"; chmod +x "$fake/ssh"
+restore() { PATH="$fake:$PATH" bash "$watchers" --restore; }
+entry() { ls "$XDG_STATE_HOME"/nano-lrc-skills/watchers/*.watcher 2>/dev/null; }
+# shellcheck disable=SC1090,SC2154  # the entry assigns pid
+epid() { (set +u; source "$(entry)"; echo "$pid"); }
+rm -f "$XDG_STATE_HOME"/nano-lrc-skills/watchers/*.watcher
+nwin -n 2 -p big -l "$tmp/n.log" -i 0 -t 5 >/dev/null
+check "normal end leaves no registry entry" "$(entry)" ""
+printf 'echo never\n' > "$tmp/rq"
+nwin -n 9 -p big -q "$tmp/rq" -l "$tmp/r.log" -i 30 -t 600 >/dev/null & wpid=$!
+for _ in $(seq 25); do [[ -n $(entry) ]] && break; sleep 0.2; done
+kill "$(epid)"; wait "$wpid" 2>/dev/null
+check "watcher stopped with kill is forgotten" "$(restore | cut -d: -f1) $(entry)" "forgotten "
+nwin -n 9 -p big -q "$tmp/rq" -l "$tmp/r.log" -i 30 -t 600 >/dev/null & wpid=$!
+for _ in $(seq 25); do [[ -n $(entry) ]] && break; sleep 0.2; done
+kill -9 "$(epid)"; wait "$wpid" 2>/dev/null
+sed -i 's/^boot_id=.*/boot_id=before-reboot/; s/^started=.*/started='"$(( $(date +%s) - 100 ))"'/' "$(entry)"
+out=$(restore)
+check "watcher lost in a reboot is restored" "${out%%:*}" "restored"
+newpid=$(epid)
+check "restored watcher runs with the remaining timeout" "$(tr '\0' ' ' < "/proc/$newpid/cmdline" | grep -oE -- '-t [0-9]+' | awk '{print ($2 > 400 && $2 <= 500)}')" "1"
+sed -i 's/^host=.*/host=other-login-node/' "$(entry)"
+nwin -n 9 -p big -q "$tmp/rq" -l "$tmp/r.log" -i 30 -t 600 >/dev/null 2>&1; rc=$?
+check "watcher alive on another login node blocks a second one" "$rc" "2"
+kill "$newpid"; for _ in $(seq 25); do kill -0 "$newpid" 2>/dev/null || break; sleep 0.2; done; rm -f "$(entry)"
+
 # partitions.sh
 part() { PATH="$fake:$PATH" bash "$repo/skills/lrc-cluster/scripts/partitions.sh" "$@"; }
 check "uncharged partitions with preferred account" "$(part | tr '\n' ' ')" "dirac1 dirac1 24 etna nano 24 etna_bigmem nano 32 etna_c40 nano 40 "
@@ -276,11 +305,14 @@ sfake="$tmp/sessbin"; mkdir -p "$sfake"
 printf '#!/bin/bash\n:\n' > "$sfake/ps"; printf '#!/bin/bash\n:\n' > "$sfake/squeue"
 printf '#!/bin/bash\n[[ $1 == events ]] && cat "%s/events.txt"\n:\n' "$tmp" > "$sfake/mdwatch"
 chmod +x "$sfake"/*; : > "$tmp/events.txt"
-sess() { PATH="$sfake:$PATH" bash "$repo/skills/lrc-mdwatch/scripts/watchers.sh" --session; }
+printf '#!/bin/bash\necho "${LINGER:-yes}"\n' > "$sfake/loginctl"; chmod +x "$sfake/loginctl"
+sess() { PATH="$sfake:$PATH" XDG_CONFIG_HOME="$tmp/xdg-config" bash "$repo/skills/lrc-mdwatch/scripts/watchers.sh" --session; }
 check "session summary silent with nothing to report" "$(sess)" ""
 now=$(date -u +%FT%TZ)
 printf '%s  FINISHED      job 1  ok\n%s  FAILED        job 2  bad\n2000-01-01T00:00:00Z  FAILED  job 3  old\n' "$now" "$now" > "$tmp/events.txt"
 check "session summary lists recent problems only" "$(sess | grep -c 'job [123] ')" "1"
+: > "$tmp/events.txt"
+check "session summary flags linger off" "$(LINGER=no sess | grep -c 'linger is off.*lrc-resume')" "1"
 printf '#!/bin/bash\ncat "%s/ps.txt"\n' "$tmp" > "$sfake/ps"
 printf '%s\n' "  11  01:00 /bin/bash /x/bin/lrc-node-window -n 6 -l /x/w.log" "  12  01:00 bash /x/bin/mdwatch wait 5 --timeout 9" \
     "  13  00:07 opencode run Task: restore my mdwatch wait and node-window watcher" > "$tmp/ps.txt"
