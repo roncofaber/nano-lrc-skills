@@ -30,7 +30,7 @@ Agent background commands can die silently, with no output and no notification. 
 - Never make a submission wait on the agent. Dependent stages go in one job; a submission that waits for free nodes goes in the queue of a detached `lrc-node-window -q` (`lrc-nodes`).
 - Start anything that must outlive the session with `setsid nohup ... > /dev/null 2>&1 &`.
 - A background `mdwatch wait` is only a wake-up call; the record is `mdwatch events` and the watcher logs.
-- At the start of every turn run `lrc-watchers [WATCHER_LOG...]` (`scripts/watchers.sh`): it lists running waits and watchers, the last job events and the log tails. Re-attach any wait that died.
+- At the start of every turn run `lrc-watchers [WATCHER_LOG...]` (`scripts/watchers.sh`): it lists running waits and watchers, the last job events and the log tails. Re-attach any wait that died. If the session opened with a "Lawrencium state at session start" note, that was `lrc-watchers --session` from a hook: act on it.
 
 ## Per-job options
 

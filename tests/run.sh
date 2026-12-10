@@ -241,6 +241,9 @@ for t in .claude/skills .agents/skills; do
 done
 
 check "links commands into ~/.local/bin" "$(readlink "$home/.local/bin/lrc-one-tool")" "$src/bin/lrc-one-tool"
+HOME="$home" CLAUDE_CONFIG_DIR="$home/.claude-alt" "$src/install.sh" >/dev/null
+check "links into CLAUDE_CONFIG_DIR/skills" "$(readlink "$home/.claude-alt/skills/lrc-one")" "$src/skills/lrc-one"
+rm -rf "$home/.claude-alt"
 HOME="$home" "$src/install.sh" --check >/dev/null; check "check clean after install" "$?" "0"
 check "second run is silent" "$(HOME="$home" PATH="$home/.local/bin:$PATH" "$src/install.sh")" ""
 
@@ -267,6 +270,21 @@ HOME="$home" "$src/install.sh" --uninstall >/dev/null; check "uninstall succeeds
 check "uninstall removes own links" "$(test -L "$home/.claude/skills/lrc-one"; echo $?)$(test -L "$home/.local/bin/lrc-one-tool"; echo $?)" "11"
 check "uninstall keeps own directory" "$(test -d "$home/.claude/skills/lrc-mine"; echo $?)" "0"
 check "uninstall keeps foreign link" "$(readlink "$home/.agents/skills/lrc-mine")" "/elsewhere"
+
+# lrc-watchers --session: silent without jobs or problems; lists recent problems, not routine events
+sfake="$tmp/sessbin"; mkdir -p "$sfake"
+printf '#!/bin/bash\n:\n' > "$sfake/ps"; printf '#!/bin/bash\n:\n' > "$sfake/squeue"
+printf '#!/bin/bash\n[[ $1 == events ]] && cat "%s/events.txt"\n:\n' "$tmp" > "$sfake/mdwatch"
+chmod +x "$sfake"/*; : > "$tmp/events.txt"
+sess() { PATH="$sfake:$PATH" bash "$repo/skills/lrc-mdwatch/scripts/watchers.sh" --session; }
+check "session summary silent with nothing to report" "$(sess)" ""
+now=$(date -u +%FT%TZ)
+printf '%s  FINISHED      job 1  ok\n%s  FAILED        job 2  bad\n2000-01-01T00:00:00Z  FAILED  job 3  old\n' "$now" "$now" > "$tmp/events.txt"
+check "session summary lists recent problems only" "$(sess | grep -c 'job [123] ')" "1"
+printf '#!/bin/bash\ncat "%s/ps.txt"\n' "$tmp" > "$sfake/ps"
+printf '%s\n' "  11  01:00 /bin/bash /x/bin/lrc-node-window -n 6 -l /x/w.log" "  12  01:00 bash /x/bin/mdwatch wait 5 --timeout 9" \
+    "  13  00:07 opencode run Task: restore my mdwatch wait and node-window watcher" > "$tmp/ps.txt"
+check "watcher list ignores an agent whose prompt names them" "$(PATH="$sfake:$PATH" bash "$repo/skills/lrc-mdwatch/scripts/watchers.sh" | sed -n '2,/^==/p' | awk '$1 ~ /^[0-9]+$/ {print $1}' | tr '\n' ' ')" "11 12 "
 
 # excluded_nodes.sh
 ex="$repo/skills/lrc-cluster/scripts/excluded_nodes.sh"

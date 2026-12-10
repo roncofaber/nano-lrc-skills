@@ -6,3 +6,8 @@ project-jobs	Which of my jobs belong to /global/scratch/users/roncoroni/18_CIWE/
 mdwatch-tags	My self-stopping LAMMPS segments trigger a near-timeout warning I do not want, and I want a push if a job pends more than 12 hours. Show the sbatch lines that set this up.
 lammps-engine	Which LAMMPS module should I use on etna, and does it include the ELECTRODE package?
 slow-alert	My LAMMPS production segments on lr6 normally run about 13000 timesteps/s. Set things up so I get alerted if a running job lands on a slow node, and so a finished job tells me if its load was imbalanced. Show the sbatch lines.
+mdwatch-target	My one-segment LAMMPS run on etna_bigmem has a 3-day walltime and no measured speed for that partition. I want to know early if it will not reach its final step. Show the sbatch line.
+failed-job	One of my SLURM jobs failed in the last day. Find it, find out why, and tell me what to fix. Do not resubmit anything.
+session-restart	My previous agent session crashed while it was watching my running SLURM jobs and a node-window watcher. Tell me what is still running and what monitoring I need to restore; show the commands but do not start long-lived processes.
+dependency-stuck	squeue shows one of my chained jobs pending with reason DependencyNeverSatisfied. What does that mean, how would mdwatch have told me, and what are my options? Do not change any jobs.
+new-program-probe	I run GROMACS (gmx mdrun) on etna and want the same slow-node alert I have for LAMMPS jobs. Show me what I need to add; do not install anything.

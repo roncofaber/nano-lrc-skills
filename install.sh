@@ -2,7 +2,8 @@
 set -u
 src="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 usage="usage: install.sh [--check | --uninstall | --personal]
-Links every skill of this checkout into ~/.claude/skills and ~/.agents/skills, and its commands (bin/) into ~/.local/bin.
+Links every skill of this checkout into ~/.claude/skills (and \$CLAUDE_CONFIG_DIR/skills when set) and ~/.agents/skills,
+and its commands (bin/) into ~/.local/bin.
   --check      list what would change; exit 1 if anything would
   --uninstall  remove only the links that point into this checkout
   --personal   create your own \$USER-lrc skill from templates/personal-lrc to fill in (never overwrites)"
@@ -76,7 +77,14 @@ skills=()
 for skill in "$src"/skills/*/ "$src"/workflows/*/; do
     [[ -f "$skill/SKILL.md" ]] && skills+=("${skill%/}")
 done
-for target in "$HOME/.claude/skills" "$HOME/.agents/skills"; do
+targets=("$HOME/.claude/skills" "$HOME/.agents/skills")
+# Claude Code reads skills from its config dir, which CLAUDE_CONFIG_DIR moves; skip it when it resolves to a target already
+if [[ -n ${CLAUDE_CONFIG_DIR:-} ]]; then
+    cc="$CLAUDE_CONFIG_DIR/skills" dup=0
+    for t in "${targets[@]}"; do [[ "$(readlink -f "$cc")" == "$(readlink -f "$t")" ]] && dup=1; done
+    (( dup )) || targets+=("$cc")
+fi
+for target in "${targets[@]}"; do
     sync "$target" "${skills[@]}"
 done
 tools=("$src"/bin/*)

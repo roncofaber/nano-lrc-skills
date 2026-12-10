@@ -15,7 +15,7 @@ The tools are commands on PATH, linked into `~/.local/bin` by the skills' `insta
 
 | Command | Script | Does |
 |---|---|---|
-| `lrc-partitions [-a] [-l] [PART]` | `partitions.sh` | your partitions with account and cores per node, from your SLURM associations |
+| `lrc-partitions [-a] [-l] [PART]` | `partitions.sh` | your partitions with account and cores of its smallest node (lr6 mixes 32 and 40), from your SLURM associations |
 | `lrc-xbatch [sbatch options] SCRIPT` | `xbatch.sh` | `sbatch` that skips the excluded nodes and fills in the account and QOS of `-p PART` |
 | `lrc-excluded-nodes` | `excluded_nodes.sh` | the excluded nodes as one comma-separated list (`lrc-nodes`) |
 | `lrc-jobs [DIR]` | `jobs.sh` | your queued and running jobs whose working directory is under DIR |
