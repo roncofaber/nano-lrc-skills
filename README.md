@@ -18,9 +18,23 @@ Anywhere else, clone and install:
 git clone https://github.com/roncofaber/nano-lrc-skills.git && nano-lrc-skills/install.sh
 ```
 
-`install.sh` symlinks each skill into `~/.agents/skills` and `~/.claude/skills`, and each command in `bin/` into `~/.local/bin` (which must be on PATH). It never touches files that are not its own. `--check` shows what would change, `--uninstall` removes its links.
+`install.sh` symlinks each skill into `~/.agents/skills` and `~/.claude/skills` (and `$CLAUDE_CONFIG_DIR/skills` when that is set), and each command in `bin/` into `~/.local/bin` (which must be on PATH). It never touches files that are not its own. `--check` shows what would change, `--uninstall` removes its links.
 
 Optionally, `install.sh --personal` creates your own `$USER-lrc` skill from [a template](templates/personal-lrc/SKILL.md) for your paths, checkouts, Python env and what agents may do without asking. Fill in its TODO lines; it is never overwritten.
+
+### Session-start summary (recommended)
+
+Background waits die with the agent session that started them. Register `lrc-watchers --session` as a session-start hook so every new or resumed session starts with your jobs, running node-window watchers, the last day's job problems and mdwatch warnings (it prints nothing when there is nothing to report):
+
+- Claude Code, in `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR/settings.json`):
+
+  ```json
+  "hooks": { "SessionStart": [ { "matcher": "startup|resume|clear|compact",
+    "hooks": [ { "type": "command", "command": "lrc-watchers --session", "timeout": 60 } ] } ] }
+  ```
+
+- Codex, in `~/.codex/hooks.json`, as a `SessionStart` command hook running `lrc-watchers --session`; review and trust it with `/hooks`.
+- opencode has no session-start hook: its agents rely on the `lrc-mdwatch` skill, which says to run `lrc-watchers` at the start of a turn.
 
 ## Staying up to date
 
@@ -90,7 +104,7 @@ Every command prints its usage with `-h`.
 | `lrc-exclude` | `lrc-nodes` | the excluded-nodes registry: add, remove, list, recheck, daily housekeeping |
 | `lrc-lammps-engine` | `lrc-lammps` | module, resolved executable and sha256 of a LAMMPS build |
 | `lrc-lammps-perf` | `lrc-lammps` | ranks, steps/s and ns/day from LAMMPS logs |
-| `lrc-watchers` | `lrc-mdwatch` | running waits and watchers, last job events, watcher log tails |
+| `lrc-watchers` | `lrc-mdwatch` | running waits and watchers, last job events, watcher log tails; `--session` for a session-start hook |
 | `bk-mcp` | `berkelium` | Berkelium admission rules and manifest validation through its MCP server |
 | `comodino-submit-chain` | `comodino-chains` | submits one CoMoDInO bundle as one chain job |
 | `comodino-submit-suite` | `comodino-metadynamics` | submits the stages of a shared-walker suite as one job |
