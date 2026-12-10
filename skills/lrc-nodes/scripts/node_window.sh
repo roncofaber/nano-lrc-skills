@@ -38,21 +38,23 @@ if [[ $log != /dev/stderr ]]; then
     log=$(readlink -f "$log")
     pidfile=$log.pid entry=$(lrc_registry_entry "$log")
     if [[ -s $entry ]]; then
-        other=$(set +u; source "$entry"; [[ $pid != "$$" ]] && echo "$host $pid")
+        other=$(set +u; source "$entry"; [[ $pid != "$$" ]] && echo "$host $pid ${pid_start:-}")
+        # shellcheck disable=SC2086
         if [[ -n $other ]] && [[ $(lrc_watcher_state $other) == alive ]]; then
-            echo "lrc-node-window: watcher ${other#* } on ${other%% *} already uses $log" >&2
+            read -r ohost opid _ <<< "$other"
+            echo "lrc-node-window: watcher $opid on $ohost already uses $log" >&2
             exit 2
         fi
     fi
-    if [[ -s $pidfile ]] && kill -0 "$(cat "$pidfile")" 2>/dev/null && grep -qa node_window "/proc/$(cat "$pidfile")/cmdline" 2>/dev/null; then
+    if [[ -s $pidfile ]] && kill -0 "$(cat "$pidfile")" 2>/dev/null && grep -qaE 'node[_-]window' "/proc/$(cat "$pidfile")/cmdline" 2>/dev/null; then
         echo "lrc-node-window: watcher $(cat "$pidfile") already uses $log" >&2
         exit 2
     fi
     echo $$ > "$pidfile"
     mkdir -p "$(lrc_registry_dir)"
     {
-        printf 'host=%q\nboot_id=%q\npid=%q\nstarted=%q\ntimeout=%q\ncwd=%q\nlog=%q\nscript=%q\n' \
-            "$(hostname -s)" "$(lrc_boot_id)" "$$" "$(date +%s)" "$timeout" "$PWD" "$log" "$(readlink -f "$0")"
+        printf 'host=%q\nboot_id=%q\npid=%q\npid_start=%q\nstarted=%q\ntimeout=%q\ncwd=%q\nlog=%q\nscript=%q\n' \
+            "$(hostname -s)" "$(lrc_boot_id)" "$$" "$(lrc_pid_start $$)" "$(date +%s)" "$timeout" "$PWD" "$log" "$(readlink -f "$0")"
         printf 'args=('; printf '%q ' "${argv[@]}"; printf ')\n'
     } > "$entry.tmp" && mv "$entry.tmp" "$entry"
     # a normal end removes the entry; a signal (kill, or a reboot) leaves it marked for lrc-watchers --restore
