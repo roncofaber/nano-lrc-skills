@@ -36,6 +36,10 @@ Background waits die with the agent session that started them. Register `lrc-wat
 - Codex, in `~/.codex/hooks.json`, as a `SessionStart` command hook running `lrc-watchers --session`; review and trust it with `/hooks`.
 - opencode has no session-start hook: its agents rely on the `lrc-mdwatch` skill, which says to run `lrc-watchers` at the start of a turn.
 
+### Login-node reboots
+
+Login nodes keep linger on a tmpfs root, so a reboot stops your timers (mdwatch, `lrc-exclude-housekeep`) and kills node-window watchers until you log in again. Run `lrc-resume` after logging in, or once per boot from your shell profile; `lrc-watchers --session` reports the problem to a new agent session. Enable linger and the timers on two login nodes (run `lrc-resume` on each) so one keeps watching while the other reboots; mdwatch then pushes HOST_DOWN when one stops.
+
 ## Staying up to date
 
 The shared copy follows `main` on GitHub and refreshes itself every few hours. Because skills are symlinks, changes to existing skills reach you automatically. When a skill is added, renamed or removed, rerun `install.sh` once.
@@ -104,7 +108,8 @@ Every command prints its usage with `-h`.
 | `lrc-exclude` | `lrc-nodes` | the excluded-nodes registry: add, remove, list, recheck, daily housekeeping |
 | `lrc-lammps-engine` | `lrc-lammps` | module, resolved executable and sha256 of a LAMMPS build |
 | `lrc-lammps-perf` | `lrc-lammps` | ranks, steps/s and ns/day from LAMMPS logs |
-| `lrc-watchers` | `lrc-mdwatch` | running waits and watchers, last job events, watcher log tails; `--session` for a session-start hook |
+| `lrc-watchers` | `lrc-mdwatch` | running waits and watchers, last job events, watcher log tails; `--session` for a session-start hook; `--restore` restarts registered node-window watchers that a reboot killed |
+| `lrc-resume` | `lrc-mdwatch` | after a login-node reboot: turn linger back on, start stopped timers, restore watchers; `--check` changes nothing |
 | `bk-mcp` | `berkelium` | Berkelium admission rules and manifest validation through its MCP server |
 | `comodino-submit-chain` | `comodino-chains` | submits one CoMoDInO bundle as one chain job |
 | `comodino-submit-suite` | `comodino-metadynamics` | submits the stages of a shared-walker suite as one job |

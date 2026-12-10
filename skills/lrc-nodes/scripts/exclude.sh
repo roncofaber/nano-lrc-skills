@@ -291,6 +291,9 @@ case ${1:-} in
     apply) apply_pending "$(lrc_excluded_nodes | tr ',' '\n')" ;;
     recheck) shift; cmd_recheck "$@" ;;
     housekeep)
+        # the timer may run on several login nodes: one housekeep at a time, or both submit the same recheck
+        mkdir -p "$state"; exec 7> "$state/housekeep.lock"
+        flock -n 7 || { echo "$(date +%FT%T) another housekeep is running"; exit 0; }
         collect | sed "s/^/$(date +%FT%T) /"
         [[ ${LRC_RECHECK_SUBMIT:-1} == 1 ]] && cmd_recheck -x | grep -v '^skip' | sed "s/^/$(date +%FT%T) /" || true ;;
     timer) shift; cmd_timer "$@" ;;

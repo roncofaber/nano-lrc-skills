@@ -32,6 +32,10 @@ Agent background commands can die silently, with no output and no notification. 
 - A background `mdwatch wait` is only a wake-up call; the record is `mdwatch events` and the watcher logs.
 - At the start of every turn run `lrc-watchers [WATCHER_LOG...]` (`scripts/watchers.sh`): it lists running waits and watchers, the last job events and the log tails. Re-attach any wait that died. If the session opened with a "Lawrencium state at session start" note, that was `lrc-watchers --session` from a hook: act on it.
 
+## Login-node reboots
+
+A login-node reboot or crash kills the timers (mdwatch, `lrc-exclude-housekeep`), every `lrc-node-window` watcher and agent waits; the root is tmpfs, so it also loses linger. After one, or when the session note reports login node problems, run `lrc-resume` (`scripts/resume.sh`) on the login node you are on: it turns linger back on, starts enabled timers that are not running and restarts registered watchers (`lrc-watchers --restore`) with their remaining queue and timeout. A watcher still alive on another login node is left alone; one stopped with `kill` is not restored. `lrc-resume --check` changes nothing. Then re-attach your `mdwatch wait`s. With mdwatch's timer on two login nodes, the surviving one pushes HOST_DOWN when the other stops.
+
 ## Per-job options
 
 Set in the job comment: `sbatch --comment=mdwatch:stall=30 ...` emits STALLED when nothing under the workdir or the job's output changed for 30 minutes. If the program writes outside the submit directory, add `watch=PATH`, or the job is falsely reported STALLED. `agent=off` skips the diagnosis agent, `notify=off` silences push notifications, `off` ignores the job. Combine options with commas.
