@@ -21,7 +21,7 @@ mdwatch show JOBID 60                     # latest event, workdir, last 60 lines
 ```
 
 - Run `mdwatch wait` as a background command (in Claude Code, Bash with `run_in_background`): a foreground tool timeout kills it. Set `--timeout` above the job's expected duration.
-- Exit 0: every job FINISHED. 1: at least one did not; run `mdwatch show` for each and read its diagnosis log (below) before investigating. 3: a job raised an `--on` event; act on it now (SLOW: `lrc-job-nodes JOBID`, `lrc-nodes`). 124: timeout with jobs still running.
+- Exit 0: every job FINISHED. 1: at least one did not; run `mdwatch show` for each and read its diagnosis log (below) first. 3: a job raised an `--on` event; act on it now (SLOW: `lrc-job-nodes JOBID`; `MDWATCH_SLOW_CHECK="lrc-job-nodes -s"` names suspects in the event). 124: timeout with jobs still running.
 - `--dir` watches every job under the folder, including later submissions, so the same command re-arms the wait.
 - Never sleep-poll `squeue` or `mdwatch events`.
 
@@ -30,7 +30,7 @@ mdwatch show JOBID 60                     # latest event, workdir, last 60 lines
 Agent background commands can die silently, with no output and no notification. Make nothing depend on the agent noticing in time:
 
 - Never make a submission wait on the agent. Dependent stages go in one job; a submission that waits for free nodes goes in the queue of a detached `lrc-node-window -q` (`lrc-nodes`).
-- Start anything that must outlive the session with `setsid nohup ... > /dev/null 2>&1 &`.
+- Start what must outlive the session with `setsid nohup ... > /dev/null 2>&1 &`.
 - A background `mdwatch wait` is only a wake-up call; the record is `mdwatch events` and the watcher logs.
 - At the start of every turn run `lrc-watchers [WATCHER_LOG...]` (`scripts/watchers.sh`): it lists running waits and watchers, the last job events and the log tails. Re-attach any wait that died. If the session opened with a "Lawrencium state at session start" note, that was `lrc-watchers --session` from a hook: act on it.
 
