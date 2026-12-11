@@ -34,6 +34,8 @@ setsid nohup lrc-node-window -n N -p etna,etna_bigmem,etna_c40 -q QUEUE -l LOG >
 
 Let the watcher submit, not the agent: an agent session can die before the window opens (`lrc-mdwatch`).
 
+A job cannot wait on several partitions instead: `sbatch -p etna,etna_c40` is refused ("Multiple partition job request not supported when a partition is set in the association"), and `--dependency=singleton` copies on two partitions do not race, because singleton also waits on earlier same-name jobs that are still pending.
+
 ## Slow or failing nodes
 
 - A node can pass SLURM, scratch and SMT checks and still run MD 1.5-2x slower. Benchmark it against a known-good node of the same partition with `lrc-node-bench submit PARTITION SUSPECTS GOOD` (about a minute each; `job:JOBID` benches every node of that job), then `lrc-node-bench report`: a node marked `DEGRADED` (more than 25% below the best) goes in your excluded-nodes list.

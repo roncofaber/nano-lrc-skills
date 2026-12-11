@@ -21,6 +21,7 @@ while read -r part account cores; do
 done < <(awk -F'|' '$2 ~ /`[a-z0-9_]+`/ && $3 ~ /`[a-z0-9_]+`/ && $4 ~ /[0-9]/ {
         gsub(/[` ]/, "", $2); gsub(/[` ]/, "", $3); gsub(/ /, "", $4); print $2, $3, $4 }' "$repo/skills/lrc-cluster/SKILL.md")
 
+expect "multi-partition sbatch refused" "$(sbatch --test-only -p etna,etna_c40 -A nano -N 1 -t 1 --wrap=true 2>&1 | grep -c 'Multiple partition job request not supported')" "1"
 expect "etna_gpu V100 nodes have 2 GPUs" "$(sinfo -h -N -p etna_gpu -o %G | grep V100 | sort -u)" "gpu:V100:2"
 expect "QOS normal allows 1000 submitted jobs" "$(sacctmgr -nP show qos normal format=maxsubmitpu)" "1000"
 usable_k80=$(sinfo -h -N -p etna_gpu -t idle,mix,alloc -o %G | grep -c K80)
