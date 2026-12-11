@@ -37,5 +37,9 @@ ranks=$(( SLURM_CPUS_ON_NODE * SLURM_NNODES ))
 export OMP_NUM_THREADS=1
 mpirun --bind-to core --map-by core -np "$ranks" "$LMP_EXEC" -in in.lj -log bench.log -screen none
 rate=$(awk '/^Performance:/ {for (i = 1; i <= NF; i++) if ($i == "timesteps/s,") print $(i - 1)}' bench.log)
-echo "NODEBENCH $(hostname) $SLURM_JOB_PARTITION $ranks $rate"
+if (( SLURM_NNODES > 1 )); then
+    echo "NODEPAIR $(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd,) $SLURM_JOB_PARTITION $ranks $rate"
+else
+    echo "NODEBENCH $(hostname) $SLURM_JOB_PARTITION $ranks $rate"
+fi
 cd .. && rm -r "$work"
