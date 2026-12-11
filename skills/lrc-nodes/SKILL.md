@@ -34,7 +34,7 @@ setsid nohup lrc-node-window -n N -p etna,etna_bigmem,etna_c40 -q QUEUE -l LOG >
 
 Let the watcher submit, not the agent: an agent session can die before the window opens (`lrc-mdwatch`).
 
-A job cannot wait on several partitions instead: `sbatch -p etna,etna_c40` is refused ("Multiple partition job request not supported when a partition is set in the association"), and `--dependency=singleton` copies on two partitions do not race, because singleton also waits on earlier same-name jobs that are still pending.
+A job cannot wait on several partitions instead: `sbatch -p etna,etna_c40` is refused ("Multiple partition job request not supported when a partition is set in the association"), and `--dependency=singleton` copies on two partitions do not race, because singleton also waits on earlier same-name jobs that are still pending. If a chain sits for days on a busy partition, move its pending jobs: `scontrol update JobId=J Partition=dirac1 Account=dirac1`.
 
 ## Slow or failing nodes
 
