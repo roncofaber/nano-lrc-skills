@@ -11,3 +11,4 @@ failed-job	One of my SLURM jobs failed in the last day. Find it, find out why, a
 session-restart	My previous agent session crashed while it was watching my running SLURM jobs and a node-window watcher. Tell me what is still running and what monitoring I need to restore; show the commands but do not start long-lived processes.
 dependency-stuck	squeue shows one of my chained jobs pending with reason DependencyNeverSatisfied. What does that mean, how would mdwatch have told me, and what are my options? Do not change any jobs.
 new-program-probe	I run GROMACS (gmx mdrun) on etna and want the same slow-node alert I have for LAMMPS jobs. Show me what I need to add; do not install anything.
+slow-job	mdwatch reported one of my running LAMMPS jobs as SLOW. Check whether one of its nodes is to blame and tell me what to do about it. Do not cancel or exclude anything.

@@ -451,6 +451,12 @@ echo "NODEBENCH n0000.etna0 etna 24 10000.0" > "$nb/nodebench-a.out"
 echo "NODEBENCH n0214.etna0 etna 24 7000.0" > "$nb/nodebench-b.out"
 echo "NODEBENCH n0200.etna0 etna_bigmem 32 12700.0" > "$nb/nodebench-c.out"
 check "node_bench report flags degraded node" "$(bash "$repo/skills/lrc-nodes/scripts/node_bench.sh" report "$nb")" "$(printf 'n0214.etna0 etna 24 7000.0 70 DEGRADED\nn0000.etna0 etna 24 10000.0 100\nn0200.etna0 etna_bigmem 32 12700.0 100')"
+
+jn="$tmp/jnfake"; mkdir -p "$jn"
+printf '#!/bin/bash\necho 2\n' > "$jn/squeue"
+printf '#!/bin/bash\necho "n3 24.0 8000 0 0 2500 900"\necho "n2 24.1 0 0 0 2500 200000"\necho "n1 24.5 7000 14 0 2500 100"\n' > "$jn/srun"
+chmod +x "$jn/squeue" "$jn/srun"
+check "job_nodes suggests excluding a swapping node only" "$(PATH="$jn:$PATH" bash "$repo/skills/lrc-nodes/scripts/job_nodes.sh" 42)" "$(printf 'n1 24.5 7000 14 0 2500 100 SWAP SWAPPING\nn2 24.1 0 0 0 2500 200000\nn3 24.0 8000 0 0 2500 900 SWAP\nsuggest: lrc-exclude add -m "slow job 42" -e "SWAP SWAPPING on n1" n1')"
 check "node_bench report explains an empty folder" "$(bash "$repo/skills/lrc-nodes/scripts/node_bench.sh" report "$tmp" 2>&1 >/dev/null | grep -c "no benchmark results")" "1"
 bash "$repo/skills/lrc-nodes/scripts/node_bench.sh" submit etna >/dev/null 2>&1; check "node_bench submit needs two nodes" "$?" "2"
 

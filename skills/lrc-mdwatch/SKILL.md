@@ -15,12 +15,14 @@ Install once per user: `/global/home/groups/nano/share/mdwatch/bin/mdwatch insta
 
 ```bash
 mdwatch wait JOBID... --timeout SECONDS   # one "JOBID STATE" line per job
+mdwatch wait --dir PROJECT --fail-fast --on SLOW,STALLED,PENDING_TOO_LONG --timeout SECONDS
 mdwatch events 20                         # last 20 transitions
 mdwatch show JOBID 60                     # latest event, workdir, last 60 lines of stdout/stderr
 ```
 
-- Run `mdwatch wait` as a background command (in Claude Code, Bash with `run_in_background`), never in the foreground: the tool timeout kills it long before an MD job ends. Set `--timeout` above the job's expected duration.
-- Exit 0: every job FINISHED. 1: at least one did not; run `mdwatch show` for each and read its diagnosis log (below) before investigating. 124: timeout with jobs still running.
+- Run `mdwatch wait` as a background command (in Claude Code, Bash with `run_in_background`): a foreground tool timeout kills it. Set `--timeout` above the job's expected duration.
+- Exit 0: every job FINISHED. 1: at least one did not; run `mdwatch show` for each and read its diagnosis log (below) before investigating. 3: a job raised an `--on` event; act on it now (SLOW: `lrc-job-nodes JOBID`, `lrc-nodes`). 124: timeout with jobs still running.
+- `--dir` watches every job under the folder, including later submissions, so the same command re-arms the wait.
 - Never sleep-poll `squeue` or `mdwatch events`.
 
 ## Long-lived watchers

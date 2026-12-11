@@ -14,13 +14,14 @@ Commands on PATH (`lrc-cluster`, "Commands"); `-h` prints the usage. They skip t
 | `lrc-free-nodes [-t] [PARTS]` | `free_nodes.sh` | usable idle nodes, other states, pending jobs and free GPUs per partition; `-t` as a table for people |
 | `lrc-node-window -n N -p PARTS ...` | `node_window.sh` | waits for N usable idle nodes of one partition, then runs queued submissions |
 | `lrc-node-bench submit\|report` | `node_bench.sh` | A/B compute benchmark of suspect nodes (a list, a hostlist or `job:ID`) against one good node |
+| `lrc-job-nodes JOBID` | `job_nodes.sh` | load, swap and CPU clock of each node of a running job, suspects flagged |
 | `lrc-exclude add\|remove\|list\|recheck\|apply` | `exclude.sh` | the excluded-nodes registry: entries with reason, evidence and recheck date; `add` also updates your pending jobs |
 
 ## Where a job can start now
 
-Run `lrc-free-nodes` (default: every uncharged partition you can use). Only `idle=` nodes can start a job now (`sinfo -t idle` also lists unusable `idle*` and drained nodes); `sinfo -R -p PARTITION` gives the reasons for the unavailable ones.
+Run `lrc-free-nodes`. Only `idle=` nodes can start a job now (`sinfo -t idle` also lists unusable `idle*` and drained nodes); `sinfo -R -p PARTITION` gives the reasons for the unavailable ones.
 
-etna is often full, with many nodes drained. When it has no idle nodes, submit to `etna_bigmem` or `etna_c40` instead of queueing on `Priority`, and note the partition, since throughput differs.
+etna is often full, with many nodes drained. When it has no idle nodes, submit to `etna_bigmem` or `etna_c40` instead of queueing on `Priority`.
 
 ## Waiting for N free nodes
 
@@ -30,19 +31,18 @@ For a job that needs N nodes of one partition, start the watcher detached instea
 setsid nohup lrc-node-window -n N -p etna,etna_bigmem,etna_c40 -q QUEUE -l LOG > /dev/null 2>&1 &
 ```
 
-`QUEUE` holds one shell command per line; write it before starting the watcher, which exits when the queue is empty. Each time N usable nodes are idle, it runs the first line with `WINDOW_PARTITION` and `WINDOW_NODES` set, removes it and logs its output and exit code. Append lines while it runs; one watcher serves every waiting job in order. Its PID is in `LOG.pid` while it runs: stop it with `kill "$(cat LOG.pid)"`, never `pkill -f`, whose pattern also matches your own shell. A second watcher on the same log is refused, on any login node. Watchers with `-l` are registered on NFS, so `lrc-resume` restarts one that a login-node reboot killed (`lrc-mdwatch`).
-
-Let the watcher submit, not the agent: an agent session can die before the window opens (`lrc-mdwatch`).
+`QUEUE` holds one shell command per line; write it before starting the watcher, which exits when the queue is empty. When N usable nodes are idle, it runs the first line with `WINDOW_PARTITION` and `WINDOW_NODES` set, removes it and logs its output and exit code. Append lines while it runs; one watcher serves every waiting job. Its PID is in `LOG.pid` while it runs: stop it with `kill "$(cat LOG.pid)"`, never `pkill -f`, whose pattern also matches your own shell. Let the watcher submit, not the agent: an agent session can die before the window opens (`lrc-mdwatch`). A second watcher on the same log is refused, on any login node. Watchers with `-l` are registered on NFS, so `lrc-resume` restarts one that a login-node reboot killed (`lrc-mdwatch`).
 
 A job cannot wait on several partitions instead: `sbatch -p etna,etna_c40` is refused ("Multiple partition job request not supported when a partition is set in the association"), and `--dependency=singleton` copies on two partitions do not race, because singleton also waits on earlier same-name jobs that are still pending. If a chain sits for days on a busy partition, move its pending jobs: `scontrol update JobId=J Partition=dirac1 Account=dirac1`.
 
 ## Slow or failing nodes
 
-- A node can pass SLURM, scratch and SMT checks and still run MD 1.5-2x slower. Benchmark it against a known-good node of the same partition with `lrc-node-bench submit PARTITION SUSPECTS GOOD` (about a minute each; `job:JOBID` benches every node of that job), then `lrc-node-bench report`: a node marked `DEGRADED` (more than 25% below the best) goes in your excluded-nodes list.
+- When a running job is slow (mdwatch `SLOW`), `lrc-job-nodes JOBID` flags its nodes that are swapping now or run a slow clock.
+- A node can pass SLURM, scratch and SMT checks and still run MD 1.5-2x slower. Benchmark it against a known-good node of the same partition with `lrc-node-bench submit PARTITION SUSPECTS GOOD`, then `lrc-node-bench report`: a node marked `DEGRADED` goes in your excluded-nodes list.
 - Users cannot ssh to compute nodes. `scontrol show node n0047.etna0` (full hostname) shows `ThreadsPerCore=1` when SMT is off.
 ## Excluded nodes
 
 - Two lists apply together: the nano group list (`LRC_EXCLUDE_NODES_FILE`, `/global/home/groups/nano/share/excluded_nodes`) and your personal list (`~/.config/nano-lrc-skills/excluded_nodes`). Every command here, `lrc-xbatch` and the CoMoDInO submitters skip both. `lrc-excluded-nodes -v` shows each node's layer.
-- Exclude a node only after it failed a job while SLURM reported it healthy, or `lrc-node-bench` marked it `DEGRADED`: `lrc-exclude add -m "WHY" -e "EVIDENCE" NODE` puts it in your list and in the exclusion of your pending jobs, so queued chain segments avoid it.
+- Exclude a node only after it failed a job while SLURM reported it healthy, or `lrc-node-bench` or `lrc-job-nodes` flagged it: `lrc-exclude add -m "WHY" -e "EVIDENCE" NODE` puts it in your list and in the exclusion of your pending jobs, so queued chain segments avoid it.
 - The group list changes every member's jobs: propose a node to the user, and add it (`add -s`) or remove it (`remove -s`) only with `LRC_EDIT_SHARED=1` after they agreed.
 - Entries are due for a recheck after 30 days. `lrc-exclude list -d` shows due entries; `lrc-exclude recheck -x` benches them against an idle healthy node; the housekeeping timer (every 4 hours) (`lrc-exclude timer on`) does both and removes personal entries that test healthy. Format, history and opt-ins: [references/exclusions.md](references/exclusions.md).
