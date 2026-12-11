@@ -460,6 +460,9 @@ check "job_nodes flags heavy swapping, slow clocks and IB faults, not light swap
 check "job_nodes -s prints only the suspects" "$(PATH="$jn:$PATH" bash "$repo/skills/lrc-nodes/scripts/job_nodes.sh" -s 42)" "$(printf 'n1 SWAPPING si=140 so=0\nn4 SLOW_CLOCK 799MHz (median 2500)\nn5 IB_RATE 40Gb/s (best 56) IB_ERRORS +4 in 5 s')"
 check "node_bench report explains an empty folder" "$(bash "$repo/skills/lrc-nodes/scripts/node_bench.sh" report "$tmp" 2>&1 >/dev/null | grep -c "no benchmark results")" "1"
 bash "$repo/skills/lrc-nodes/scripts/node_bench.sh" submit etna >/dev/null 2>&1; check "node_bench submit needs two nodes" "$?" "2"
+pb="$tmp/pb" && mkdir -p "$pb"
+printf 'NODEPAIR a,b etna 48 9000\nNODEPAIR a,c etna 48 9200\nNODEPAIR b,c etna 48 9100\nNODEPAIR a,d etna 48 900\nNODEPAIR b,d etna 48 950\nNODEPAIR c,d etna 48 1000\n' > "$pb/nodebench-pair-1.out"
+check "node_bench pairs report singles out the node every slow pair shares" "$(bash "$repo/skills/lrc-nodes/scripts/node_bench.sh" report "$pb")" "$(printf 'pairs: d 3 950.0 10 SLOW_PAIRS\npairs: a 3 9000.0 99\npairs: b 3 9000.0 99\npairs: c 3 9100.0 100')"
 
 # lammps_perf.sh
 cat > "$tmp/log.lammps" <<'LOG'
