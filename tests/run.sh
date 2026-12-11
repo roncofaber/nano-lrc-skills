@@ -454,9 +454,10 @@ check "node_bench report flags degraded node" "$(bash "$repo/skills/lrc-nodes/sc
 
 jn="$tmp/jnfake"; mkdir -p "$jn"
 printf '#!/bin/bash\necho 2\n' > "$jn/squeue"
-printf '#!/bin/bash\necho "n3 24.0 8000 0 0 2500 900"\necho "n2 24.1 0 0 0 2500 200000"\necho "n1 24.5 7000 14 0 2500 100"\n' > "$jn/srun"
+printf '#!/bin/bash\necho "n3 24.0 8000 0 0 2500 900"\necho "n2 24.1 0 0 0 2500 200000"\necho "n1 24.5 7000 140 0 2500 100"\necho "n4 24.0 0 5 0 799 900"\n' > "$jn/srun"
 chmod +x "$jn/squeue" "$jn/srun"
-check "job_nodes suggests excluding a swapping node only" "$(PATH="$jn:$PATH" bash "$repo/skills/lrc-nodes/scripts/job_nodes.sh" 42)" "$(printf 'n1 24.5 7000 14 0 2500 100 SWAP SWAPPING\nn2 24.1 0 0 0 2500 200000\nn3 24.0 8000 0 0 2500 900 SWAP\nsuggest: lrc-exclude add -m "slow job 42" -e "SWAP SWAPPING on n1" n1')"
+check "job_nodes flags heavy swapping and slow clocks, not light swap" "$(PATH="$jn:$PATH" bash "$repo/skills/lrc-nodes/scripts/job_nodes.sh" 42)" "$(printf 'n1 24.5 7000 140 0 2500 100 SWAP SWAPPING\nn2 24.1 0 0 0 2500 200000\nn3 24.0 8000 0 0 2500 900 SWAP\nn4 24.0 0 5 0 799 900 SLOW_CLOCK\nsuggest: lrc-exclude add -m "slow job 42" -e "SWAPPING si=140 so=0" n1\nsuggest: lrc-exclude add -m "slow job 42" -e "SLOW_CLOCK 799MHz (median 2500)" n4')"
+check "job_nodes -s prints only the suspects" "$(PATH="$jn:$PATH" bash "$repo/skills/lrc-nodes/scripts/job_nodes.sh" -s 42)" "$(printf 'n1 SWAPPING si=140 so=0\nn4 SLOW_CLOCK 799MHz (median 2500)')"
 check "node_bench report explains an empty folder" "$(bash "$repo/skills/lrc-nodes/scripts/node_bench.sh" report "$tmp" 2>&1 >/dev/null | grep -c "no benchmark results")" "1"
 bash "$repo/skills/lrc-nodes/scripts/node_bench.sh" submit etna >/dev/null 2>&1; check "node_bench submit needs two nodes" "$?" "2"
 
