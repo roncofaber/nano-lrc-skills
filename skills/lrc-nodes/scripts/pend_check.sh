@@ -1,31 +1,40 @@
 #!/bin/bash
 # Why a pending job waits and where it could start now: the node states of its partition and every other uncharged
-# partition (lrc-partitions) with enough usable idle nodes, cores per node and MaxTime for it. Read-only: it prints
-# the scontrol command to move the job and never runs it.
+# partition (lrc-partitions) with enough usable idle nodes, cores per node, memory per node, matching GPUs and
+# MaxTime for it. Read-only: it prints the scontrol command to move the job and never runs it.
 # usage: lrc-pend-check JOBID
 # Output, one fact per line (short enough for a phone; mdwatch pend_check shows the first 20 lines):
 #   PART: idle=N alloc=N mixed=N unavailable=N (down=N drain=N) total=N pending_jobs=N
 #   job J: N nodes x C cpus, limit T, reason R
-#   could start now on P (idle=N): scontrol update JobId=J Partition=P Account=A
+#   could start now on P (idle=N): scontrol update JobId=J Partition=P Account=A QOS=Q
 #   no other partition can start it now
-# A job with a constraint (--constraint) gets a note: features of other partitions are not compared.
-# Exits 2 for a job that is not pending or not found.
+# Moves are offered only for the reasons Resources, Priority, ReqNodeNotAvail and Partition*; any other reason prints
+# "a move will not help: REASON". A job with a reservation ("reserved: NAME") or a constraint ("check features: ...")
+# gets no move line. Partitions in LRC_BIGMEM_PARTITIONS are offered, marked (bigmem), only when no other fits.
+# QOS size limits (MaxTRES, GrpTRES) are not checked. Exits 2 for a job that is not pending or not found.
 set -euo pipefail
 usage() { sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; }
 [[ ${1:-} == -h || ${1:-} == --help ]] && { usage; exit 0; }
 source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../../../lib/lrc.sh"
-(( $# == 1 )) && [[ $1 =~ ^[0-9]+$ ]] || { usage >&2; exit 2; }
+(( $# == 1 )) && [[ $1 =~ ^[0-9]+(_[0-9]+)?$ ]] || { usage >&2; exit 2; }
 job=$1
-row=$(squeue -h -j "$job" -o '%T|%P|%D|%l|%r' 2>/dev/null | head -n 1) || true
-[[ -n $row ]] || lrc_die "job $job not found"
-IFS='|' read -r state parts nodes limit reason <<< "$row"
-[[ $state == PENDING ]] || lrc_die "job $job is $state, not pending"
-detail=$(scontrol show job "$job" 2>/dev/null || true)
-total_cpus=$(grep -o 'NumCPUs=[0-9]*' <<< "$detail" | head -n 1 | cut -d= -f2 || true)
+rows=$(squeue -h -j "$job" -o '%T|%P|%D|%l|%r' 2>/dev/null) || true
+[[ -n $rows ]] || lrc_die "job $job not found"
+row=$(awk -F'|' '$1 == "PENDING" { print; exit }' <<< "$rows")
+[[ -n $row ]] || lrc_die "job $job is $(head -n 1 <<< "$rows" | cut -d'|' -f1), not pending"
+IFS='|' read -r _ parts nodes limit reason <<< "$row"
+detail=$(scontrol show job "$job" 2>/dev/null | awk 'NR > 1 && /^JobId=/ { exit } 1' || true)
+field() { grep -o "$1=[^ ]*" <<< "$detail" | head -n 1 | cut -d= -f2- || true; }
+total_cpus=$(field NumCPUs)
 [[ $total_cpus =~ ^[0-9]+$ ]] || lrc_die "cannot read NumCPUs of job $job"
 cpus=$(( (total_cpus + nodes - 1) / nodes ))
-features=$(grep -o 'Features=[^ ]*' <<< "$detail" | head -n 1 | cut -d= -f2 || true)
+features=$(field Features); [[ $features != "(null)" ]] || features=""
+reservation=$(field Reservation); [[ $reservation != "(null)" ]] || reservation=""
 
+mb() {
+    awk -v v="$1" 'BEGIN { n = v + 0; u = toupper(substr(v, length(v))); if (u == "K") n /= 1024; else if (u == "G") n *= 1024; else if (u == "T") n *= 1048576
+        printf "%d\n", n }'
+}
 seconds() {
     awk -v t="$1" 'BEGIN {
         if (t !~ /^[0-9]/) { print 4e15; exit }
@@ -35,24 +44,57 @@ seconds() {
         printf "%d\n", d * 86400 + s }'
 }
 want=$(seconds "$limit")
+need_mem=0
+if [[ -n $(field MinMemoryNode) ]]; then need_mem=$(mb "$(field MinMemoryNode)")
+elif [[ -n $(field MinMemoryCPU) ]]; then need_mem=$(( $(mb "$(field MinMemoryCPU)") * cpus )); fi
+job_gpu=$(grep -oiE 'gpu(:[A-Za-z0-9_-]+)?(:[0-9]+)?' <<< "$(field TresPerNode)$(field Gres)$(field TresPerJob)" | head -n 1 || true)
+job_gpu_type=$(awk -F: '$2 !~ /^[0-9]+$/ { print tolower($2) }' <<< "$job_gpu")
 
 for part in ${parts//,/ }; do
-    read -r idle alloc mixed unavailable total down drain <<< "$(lrc_node_counts "$part")"
-    pending=$(squeue -h -t PD -p "$part" -o %i | wc -l)
-    echo "$part: idle=$idle alloc=$alloc mixed=$mixed unavailable=$unavailable (down=$down drain=$drain) total=$total pending_jobs=$pending"
+    if counts=$(lrc_node_counts "$part"); then
+        read -r idle alloc mixed unavailable total down drain <<< "$counts"
+        pending=$(squeue -h -t PD -p "$part" -o %i | wc -l)
+        echo "$part: idle=$idle alloc=$alloc mixed=$mixed unavailable=$unavailable (down=$down drain=$drain) total=$total pending_jobs=$pending"
+    else
+        echo "$part: counts unavailable (sinfo failed)"
+    fi
 done
 echo "job $job: $nodes nodes x $cpus cpus, limit $limit, reason $reason"
-[[ -z $features || $features == "(null)" ]] || echo "job constraint: $features (not compared with other partitions)"
 
-found=0
-while read -r part account cores _ charged; do
+case $reason in
+    Resources|Priority|ReqNodeNotAvail*|Partition*) ;;
+    *) echo "a move will not help: $reason"; exit 0 ;;
+esac
+[[ -z $reservation ]] || { echo "reserved: $reservation"; exit 0; }
+[[ -z $features ]] || { echo "check features: $features"; exit 0; }
+
+fits() {
+    local part=$1 gres mem maxtime
+    maxtime=$(scontrol show partition "$part" | grep -o 'MaxTime=[^ ]*' | cut -d= -f2)
+    (( want <= $(seconds "$maxtime") )) || return 1
+    gres=$(sinfo -h -p "$part" -o %G | tr '\n' ' ')
+    if [[ -z $job_gpu ]]; then [[ $gres != *gpu* ]] || return 1
+    else
+        [[ $gres == *gpu* ]] || return 1
+        [[ -z $job_gpu_type || ${gres,,} == *"gpu:$job_gpu_type"* ]] || return 1
+    fi
+    mem=$(sinfo -h -p "$part" -o %m | tr -d '+' | sort -n | head -n 1)
+    (( ${mem:-0} >= need_mem )) || return 1
+    counts=$(lrc_node_counts "$part") || return 1
+    read -r idle _ <<< "$counts"
+    (( idle >= nodes ))
+}
+found=0 bigmem=()
+while read -r part account cores qos charged; do
     [[ $charged == no && " ${parts//,/ } " != *" $part "* ]] || continue
     (( cores >= cpus )) || continue
-    maxtime=$(scontrol show partition "$part" | grep -o 'MaxTime=[^ ]*' | cut -d= -f2)
-    (( want <= $(seconds "$maxtime") )) || continue
-    read -r idle _ <<< "$(lrc_node_counts "$part")"
-    (( idle >= nodes )) || continue
-    echo "could start now on $part (idle=$idle): scontrol update JobId=$job Partition=$part Account=$account"
-    found=1
+    fits "$part" || continue
+    line="scontrol update JobId=$job Partition=$part Account=$account QOS=$qos"
+    if [[ " ${LRC_BIGMEM_PARTITIONS:-} " == *" $part "* ]]; then
+        bigmem+=("could start now on $part (bigmem) (idle=$idle): $line"); line=""
+    else
+        echo "could start now on $part (idle=$idle): $line"; found=1
+    fi
 done < <(lrc_partitions)
+(( found )) || (( ${#bigmem[@]} == 0 )) || { printf '%s\n' "${bigmem[@]}"; found=1; }
 (( found )) || echo "no other partition can start it now"

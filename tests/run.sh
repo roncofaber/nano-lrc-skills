@@ -440,42 +440,54 @@ check "free_nodes free GPUs" "$(PATH="$fake:$PATH" bash "$fn" etna_gpu)" "etna_g
 pc="$tmp/pcbin"; mkdir -p "$pc"; cp "$fake/sacctmgr" "$pc/"
 cat > "$pc/sinfo" <<'SH'
 #!/bin/bash
-if [[ "$*" == *"%P %c"* ]]; then printf '%s\n' 'dirac1 24' 'etna* 24' 'etna_bigmem 32' 'etna_c40 40'; exit 0; fi
 for a in "$@"; do [[ ${prev:-} == -p ]] && part=$a; prev=$a; done
+case "$*" in
+    *"%P %c"*) printf '%s\n' 'dirac1 24' 'etna* 24' 'etna_bigmem 32' 'etna_c40 40'; exit 0 ;;
+    *"-o %G"*) [[ $part == etna_c40 ]] && echo gpu:V100:2 || echo '(null)'; exit 0 ;;
+    *"-o %m"*) [[ $part == etna_bigmem ]] && echo 190000 || echo 95000; exit 0 ;;
+esac
 case $part in
     dirac1) printf 'd1 down* x\nd2 drained x\nd3 alloc x\n' ;;
-    etna) printf 'e1 idle x\ne2 alloc x\n' ;;
+    etna) printf 'e1 idle x\ne2 idle x\ne3 alloc x\n' ;;
     etna_bigmem) printf 'b1 idle x\nb2 idle x\nb3 idle x\n' ;;
-    etna_c40) printf 'c1 idle x\n' ;;
+    etna_c40) printf 'c1 idle x\nc2 idle x\n' ;;
 esac
 SH
 cat > "$pc/squeue" <<'SH'
 #!/bin/bash
 case "$*" in
+    *"-j 1_2"*) printf 'RUNNING|dirac1|2|2-00:00:00|None\nPENDING|dirac1|2|2-00:00:00|Resources\n' ;;
     *"-j 1"*) echo 'PENDING|dirac1|2|2-00:00:00|Resources' ;;
-    *"-j 2"*) echo 'PENDING|dirac1|2|2-00:00:00|Resources' ;;
+    *"-j 2"*) echo 'PENDING|dirac1|4|2-00:00:00|Resources' ;;
     *"-j 3"*) echo 'RUNNING|dirac1|2|2-00:00:00|None' ;;
+    *"-j 4"*) echo 'PENDING|dirac1|3|2-00:00:00|Priority' ;;
+    *"-j 5"*) echo 'PENDING|dirac1|2|2-00:00:00|Dependency' ;;
     *"-j"*) exit 1 ;;
     *) seq 7 ;;
 esac
 SH
 cat > "$pc/scontrol" <<'SH'
 #!/bin/bash
-[[ $2 == job ]] && { echo "JobId=$3 NumNodes=2-2 NumCPUs=${PC_CPUS:-48} Features=(null) Reason=Resources"; exit 0; }
+[[ $2 == job ]] && { echo "JobId=$3 ${PC_EXTRA:-} NumNodes=2-2 NumCPUs=${PC_CPUS:-48} Features=(null) Reservation=(null)"; exit 0; }
 case $3 in etna_bigmem) echo 'MaxNodes=UNLIMITED MaxTime=3-00:00:00 MinNodes=0' ;; *) echo 'MaxTime=UNLIMITED' ;; esac
 SH
 chmod +x "$pc"/*
 pk="$repo/skills/lrc-nodes/scripts/pend_check.sh"
-out="$(PATH="$pc:$PATH" bash "$pk" 1)"
+pcheck() { PATH="$pc:$PATH" LRC_BIGMEM_PARTITIONS=etna_bigmem bash "$pk" "$@"; }
+out="$(pcheck 1)"
 check "pend_check counts the job's partition" "$(head -n 1 <<< "$out")" "dirac1: idle=0 alloc=1 mixed=0 unavailable=2 (down=1 drain=1) total=3 pending_jobs=7"
-check "pend_check suggests the move to partitions with enough idle nodes" "$(grep -c '^could start now' <<< "$out")$(grep -o 'on etna_bigmem (idle=3): .*' <<< "$out")" "1on etna_bigmem (idle=3): scontrol update JobId=1 Partition=etna_bigmem Account=nano"
-out="$(PC_CPUS=66 PATH="$pc:$PATH" bash "$pk" 1)"
-check "pend_check skips partitions with fewer cores per node" "$(sed -n 2p <<< "$out")|$(grep -c 'could start now on etna_bigmem' <<< "$out")|$(grep -c 'could start now on etna_c40' <<< "$out")" "job 1: 2 nodes x 33 cpus, limit 2-00:00:00, reason Resources|0|0"
-check "pend_check does not offer a 32-core partition for 40 cpus per node" "$(PC_CPUS=80 PATH="$pc:$PATH" bash "$pk" 1 | grep -c 'could start now')" "0"
-sed -i 's/|2|2-00/|4|2-00/' "$pc/squeue"
-check "pend_check says when no partition fits" "$(PATH="$pc:$PATH" bash "$pk" 2 | tail -n 1)" "no other partition can start it now"
-PATH="$pc:$PATH" bash "$pk" 3 >/dev/null 2>&1; check "pend_check refuses a running job" "$?" "2"
-PATH="$pc:$PATH" bash "$pk" 9 >/dev/null 2>&1; check "pend_check refuses an unknown job" "$?" "2"
+check "pend_check offers a regular partition with QOS and no bigmem or GPU one" "$(grep '^could start' <<< "$out")" "could start now on etna (idle=2): scontrol update JobId=1 Partition=etna Account=nano QOS=normal"
+check "pend_check offers bigmem only when nothing else fits" "$(PC_CPUS=72 pcheck 4 | grep '^could start')" "could start now on etna_bigmem (bigmem) (idle=3): scontrol update JobId=4 Partition=etna_bigmem Account=nano QOS=normal"
+check "pend_check skips partitions with fewer cores per node" "$(PC_CPUS=66 pcheck 1 | sed -n 2p)|$(PC_CPUS=66 pcheck 1 | grep -c '^could start')" "job 1: 2 nodes x 33 cpus, limit 2-00:00:00, reason Resources|0"
+check "pend_check skips partitions with too little memory" "$(PC_EXTRA=MinMemoryNode=150G pcheck 1 | grep -o 'on [a-z_0-9]* (bigmem)')|$(PC_EXTRA=MinMemoryNode=300G pcheck 1 | tail -n 1)" "on etna_bigmem (bigmem)|no other partition can start it now"
+check "pend_check matches the GPU type" "$(PC_EXTRA=TresPerNode=gres/gpu:V100:1 pcheck 1 | grep -o 'on [a-z_0-9]* ')|$(PC_EXTRA=TresPerNode=gres/gpu:A100:1 pcheck 1 | tail -n 1)" "on etna_c40 |no other partition can start it now"
+check "pend_check says a move will not help for a dependency" "$(pcheck 5 | tail -n 1)" "a move will not help: Dependency"
+check "pend_check offers no move for a reservation" "$(PC_EXTRA=Reservation=maint pcheck 1 | tail -n 1)" "reserved: maint"
+check "pend_check asks to check a constraint" "$(PC_EXTRA=Features=avx512 pcheck 1 | tail -n 1)" "check features: avx512"
+check "pend_check takes the pending row of an array id" "$(pcheck 1_2 | sed -n 2p)" "job 1_2: 2 nodes x 24 cpus, limit 2-00:00:00, reason Resources"
+check "pend_check says when no partition fits" "$(pcheck 2 | tail -n 1)" "no other partition can start it now"
+pcheck 3 >/dev/null 2>&1; check "pend_check refuses a running job" "$?" "2"
+pcheck 9 >/dev/null 2>&1; check "pend_check refuses an unknown job" "$?" "2"
 
 # jobs.sh
 mkdir -p "$tmp/proj/a" "$tmp/projx"

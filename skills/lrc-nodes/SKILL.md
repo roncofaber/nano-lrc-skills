@@ -15,14 +15,14 @@ Commands on PATH (`lrc-cluster`, "Commands"); `-h` prints the usage. They skip t
 | `lrc-node-window -n N -p PARTS ...` | `node_window.sh` | waits for N usable idle nodes of one partition, then runs queued submissions |
 | `lrc-node-bench submit\|pairs\|report` | `node_bench.sh` | A/B compute benchmark of suspect nodes (a list, a hostlist or `job:ID`) against one good node; `pairs` tests every node pair for a bad link |
 | `lrc-job-nodes JOBID` | `job_nodes.sh` | load, swap and CPU clock of each node of a running job, suspects flagged |
-| `lrc-pend-check JOBID` | `pend_check.sh` | where a pending job could start now, with the `scontrol update` move |
+| `lrc-pend-check JOBID` | `pend_check.sh` | partitions that could start a pending job now |
 | `lrc-exclude add\|remove\|list\|recheck\|apply` | `exclude.sh` | the excluded-nodes registry: entries with reason, evidence and recheck date; `add` also updates your pending jobs |
 
 ## Where a job can start now
 
-Run `lrc-free-nodes`. Only `idle=` nodes can start a job now (`sinfo -t idle` also lists unusable `idle*` and drained nodes); `sinfo -R -p PARTITION` gives the reasons for the unavailable ones.
+Run `lrc-free-nodes`. Only `idle=` nodes can start a job now (`sinfo -t idle` also lists `idle*` and drained nodes); `sinfo -R -p PARTITION` gives the reasons for unavailable ones. For a pending job, `lrc-pend-check JOBID` shows the move.
 
-etna is often full, with many nodes drained. When it has no idle nodes, submit to `etna_bigmem` or `etna_c40` instead of queueing on `Priority`.
+etna is often full, with many nodes drained. With no idle nodes, submit to `etna_bigmem` or `etna_c40` instead of queueing on `Priority`.
 
 ## Waiting for N free nodes
 
