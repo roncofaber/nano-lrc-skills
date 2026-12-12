@@ -12,7 +12,8 @@
 # "a move will not help: REASON". A job with a reservation ("reserved: NAME") or a constraint ("check features: ...")
 # gets no move line. Partitions in LRC_BIGMEM_PARTITIONS are offered, marked (bigmem), only when no other fits.
 # A memory request equal to the partition default (DefMemPerNode, or DefMemPerCPU x cpus) counts as not requested.
-# QOS size limits (MaxTRES, GrpTRES) are not checked. Exits 2 for a job that is not pending or not found.
+# A candidate is skipped when its QOS caps the job: MaxWall below the time limit, or the per-job node or cpu limit (MaxTRESPerJob)
+# below the job's nodes or total cpus; one sacctmgr call per QOS. Group limits (GrpTRES) are not checked. Exits 2 for a job that is not pending or not found.
 set -euo pipefail
 usage() { sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; }
 [[ ${1:-} == -h || ${1:-} == --help ]] && { usage; exit 0; }
@@ -95,11 +96,26 @@ fits() {
     read -r idle _ <<< "$counts"
     (( idle >= nodes ))
 }
+declare -A qos_limits
+qos_ok() {
+    local qos=$1 row wall tres
+    if [[ -z ${qos_limits[$qos]+x} ]]; then
+        qos_limits[$qos]=$(sacctmgr -nP show qos "$qos" format=MaxWall,MaxTRESPerJob 2>/dev/null | head -n 1 || true)
+    fi
+    row=${qos_limits[$qos]}
+    IFS='|' read -r wall tres <<< "$row"
+    [[ -z $wall ]] || (( want <= $(seconds "$wall") )) || return 1
+    awk -v t="$tres" -v nodes="$nodes" -v cpus="$total_cpus" 'BEGIN {
+        n = split(t, a, ",")
+        for (i = 1; i <= n; i++) { split(a[i], kv, "="); if (kv[1] == "node" && nodes + 0 > kv[2]) exit 1; if (kv[1] == "cpu" && cpus + 0 > kv[2]) exit 1 }
+    }'
+}
 found=0 bigmem=()
 while read -r part account cores qos charged; do
     [[ $charged == no && " ${parts//,/ } " != *" $part "* ]] || continue
     (( cores >= cpus )) || continue
     fits "$part" || continue
+    qos_ok "$qos" || continue
     line="scontrol update JobId=$job Partition=$part Account=$account QOS=$qos"
     if [[ " ${LRC_BIGMEM_PARTITIONS:-} " == *" $part "* ]]; then
         bigmem+=("could start now on $part (bigmem) (idle=$idle): $line"); line=""

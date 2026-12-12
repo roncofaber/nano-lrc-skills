@@ -45,6 +45,17 @@ for path in "$LRC_EXCLUDE_NODES_FILE" /global/home/groups-sw/nano/modulefiles/ro
     [[ -e $path ]] && ok "exists $path" || bad "missing $path"
 done
 
+# LRC_BIGMEM_PARTITIONS (lrc-pend-check offers them last) must exist and hold more memory per node than the median of the other uncharged partitions
+part_mem() { sinfo -h -p "$1" -o %m | tr -d '+' | sort -n | head -n 1; }
+others=$(lrc_partitions | awk '$5 == "no" {print $1}' | grep -vxF -f <(tr ' ' '\n' <<< "$LRC_BIGMEM_PARTITIONS"))
+median=$(for p in $others; do part_mem "$p"; done | sort -n | awk '{v[NR] = $1} END {print v[int((NR + 1) / 2)]}')
+for part in $LRC_BIGMEM_PARTITIONS; do
+    mem=$(part_mem "$part")
+    if [[ -z $mem ]]; then bad "bigmem partition $part is not in sinfo"
+    elif (( mem > ${median:-0} )); then ok "bigmem partition $part has $mem MB, above the $median MB median of the others"
+    else bad "bigmem partition $part has $mem MB, not above the $median MB median of the others"; fi
+done
+
 bk="$repo/skills/berkelium/scripts/bk.sh"
 if rules=$(bash "$bk" rules 2>/dev/null); then
     for name in nvidia.com/h100 nvidia.com/a100 nvidia.com/a40 amd.com/gpu nvidia-h100 mig.nvidia.com "storageClassName: cephfs"; do
