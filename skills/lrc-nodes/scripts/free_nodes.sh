@@ -20,28 +20,18 @@ excluded=$(lrc_excluded_nodes | tr ',' ' ') || exit 2
 report() {
     for part in ${parts//,/ }; do
         pending=$(squeue -h -t PD -p "$part" -o %i | wc -l)
-        sinfo -h -N -p "$part" -O 'NodeList:60,StateCompact:20,Gres:60,GresUsed:80' | sort -u |
-            awk -v part="$part" -v pending="$pending" -v excluded="$excluded" '
+        read -r idle alloc mixed unavailable total _ <<< "$(lrc_node_counts "$part")"
+        gpus=$(sinfo -h -N -p "$part" -O 'NodeList:60,StateCompact:20,Gres:60,GresUsed:80' | sort -u |
+            awk -v excluded="$excluded" '
                 BEGIN { n = split(excluded, list, " "); for (i = 1; i <= n; i++) skip[list[i]] = 1 }
-                {
-                    total++
-                    state = $2
-                    if (state == "idle" && !($1 in skip)) idle++
-                    else if (state ~ /^alloc/) alloc++
-                    else if (state ~ /^mix/) mixed++
-                    else unavailable++
-                    if ((state == "idle" || state ~ /^mix$/) && !($1 in skip) && $3 ~ /^gpu:/) {
-                        split($3, have, ":"); split($4, used, /[:(]/)
-                        free[have[2]] += have[3] - used[3]
-                    }
+                ($2 == "idle" || $2 ~ /^mix$/) && !($1 in skip) && $3 ~ /^gpu:/ {
+                    split($3, have, ":"); split($4, used, /[:(]/)
+                    free[have[2]] += have[3] - used[3]
                 }
-                END {
-                    line = sprintf("%s idle=%d alloc=%d mixed=%d unavailable=%d total=%d pending_jobs=%d", part, idle, alloc, mixed, unavailable, total, pending)
-                    gpus = ""
-                    for (t in free) gpus = gpus (gpus == "" ? "" : ",") t ":" free[t]
-                    if (gpus != "") line = line " free_gpus=" gpus
-                    print line
-                }'
+                END { for (t in free) printf "%s%s:%d", (g++ ? "," : ""), t, free[t] }')
+        line="$part idle=$idle alloc=$alloc mixed=$mixed unavailable=$unavailable total=$total pending_jobs=$pending"
+        [[ -z $gpus ]] || line="$line free_gpus=$gpus"
+        echo "$line"
     done
 }
 if [[ -z $table ]]; then
