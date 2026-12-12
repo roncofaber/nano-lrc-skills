@@ -437,9 +437,15 @@ check "free_nodes table" "$(PATH="$fake:$PATH" bash "$fn" -t etna | awk '{print 
 check "free_nodes free GPUs" "$(PATH="$fake:$PATH" bash "$fn" etna_gpu)" "etna_gpu idle=1 alloc=0 mixed=1 unavailable=1 total=3 pending_jobs=0 free_gpus=V100:3"
 
 # pend_check.sh
-pc="$tmp/pcbin"; mkdir -p "$pc"; cp "$fake/sacctmgr" "$pc/"
+pc="$tmp/pcbin"; mkdir -p "$pc"
+cat > "$pc/sacctmgr" <<'SH'
+#!/bin/bash
+if [[ $* == *"show qos"* ]]; then echo "$*" >> "${PC_QOS_LOG:-/dev/null}"; echo "${PC_QOS:-|}"; exit 0; fi
+exec "${0%/*}/../fakebin/sacctmgr" "$@"
+SH
 cat > "$pc/sinfo" <<'SH'
 #!/bin/bash
+[[ -n ${PC_SINFO_FAIL:-} && $* == *" -N "* ]] && exit 1
 for a in "$@"; do [[ ${prev:-} == -p ]] && part=$a; prev=$a; done
 case "$*" in
     *"%P %c"*) printf '%s\n' 'dirac1 24' 'etna* 24' 'etna_bigmem 32' 'etna_c40 40'; exit 0 ;;
@@ -486,6 +492,10 @@ check "pend_check says a move will not help for a dependency" "$(pcheck 5 | tail
 check "pend_check offers no move for a reservation" "$(PC_EXTRA=Reservation=maint pcheck 1 | tail -n 1)" "reserved: maint"
 check "pend_check asks to check a constraint" "$(PC_EXTRA=Features=avx512 pcheck 1 | tail -n 1)" "check features: avx512"
 check "pend_check takes the pending row of an array id" "$(pcheck 1_2 | sed -n 2p)" "job 1_2: 2 nodes x 24 cpus, limit 2-00:00:00, reason Resources"
+check "pend_check reports counts unavailable when sinfo fails and exits 0" "$(PC_SINFO_FAIL=1 pcheck 1 | head -n 1)|$(PC_SINFO_FAIL=1 pcheck 1 >/dev/null 2>&1; echo $?)" "dirac1: counts unavailable (sinfo failed)|0"
+check "pend_check skips a candidate whose QOS caps the nodes or the time" "$(PC_QOS='3-00:00:00|node=1' pcheck 1 | tail -n 1)|$(PC_QOS='1-00:00:00|' pcheck 1 | tail -n 1)|$(PC_QOS='3-00:00:00|cpu=48,node=2' pcheck 1 | grep -c '^could start')" "no other partition can start it now|no other partition can start it now|1"
+: > "$tmp/qos.log"; PC_QOS_LOG="$tmp/qos.log" pcheck 1 >/dev/null
+check "pend_check reads each QOS once" "$(wc -l < "$tmp/qos.log")" "1"
 check "pend_check says when no partition fits" "$(pcheck 2 | tail -n 1)" "no other partition can start it now"
 pcheck 3 >/dev/null 2>&1; check "pend_check refuses a running job" "$?" "2"
 pcheck 9 >/dev/null 2>&1; check "pend_check refuses an unknown job" "$?" "2"
