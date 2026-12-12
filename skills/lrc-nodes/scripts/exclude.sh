@@ -3,14 +3,15 @@
 # (LRC_PERSONAL_EXCLUDE_FILE), which every submitting tool applies together. Entries carry partition, date, author,
 # reason, evidence and a recheck-by date; removals go to LIST.history. Rechecks are lrc-node-bench A/B runs.
 # usage: lrc-exclude add [-s] -m REASON [-e EVIDENCE] [-d DAYS] [-n] NODE...   add nodes, update your pending jobs
-#        lrc-exclude remove [-s] -m REASON NODE...                           remove nodes, logged in the history
+#        lrc-exclude remove [-s] -m REASON [-n] NODE...                      remove nodes, logged in the history, and
+#                                                 take them out of your pending jobs' ExcNodeList unless still listed
 #        lrc-exclude list [--tsv] [-d]            entries of both lists with age and status; -d only due ones; --tsv: no
 #                                                 header, tab-separated NODE LAYER PARTITION RECHECK STATUS REASON
 #        lrc-exclude apply                        merge every excluded node into your pending jobs' ExcNodeList
 #        lrc-exclude recheck [-x] [NODE...]       plan (or with -x submit) benches of due entries or the given nodes
 #        lrc-exclude housekeep                    collect finished rechecks, then submit due ones (for the timer)
 #        lrc-exclude timer on|off                 systemd user timer running housekeep every 4 hours
-# -s targets the shared list and needs LRC_EDIT_SHARED=1, set only after the user agreed: it changes every member's
+# -n leaves pending jobs alone. -s targets the shared list and needs LRC_EDIT_SHARED=1, set only after the user agreed: it changes every member's
 # jobs. DAYS defaults to LRC_RECHECK_DAYS. After a healthy recheck a personal entry is removed; a shared one is only
 # proposed for removal (status "propose-remove"), or removed with LRC_AUTOREMOVE_SHARED=1. A result moves the recheck
 # date on by DAYS, a recheck without a result by one day.
@@ -105,6 +106,20 @@ apply_pending() {   # merge NODES (newline-separated) into the ExcNodeList of yo
     done
 }
 
+release_pending() {   # take NODES (newline-separated) that are on no list out of your pending jobs' ExcNodeList
+    local drop job current cur kept
+    drop=$(grep -vxF -f <({ lrc_excluded_nodes | tr ',' '\n'; echo x; } | grep .) <<< "$1" || true)
+    [[ -n $drop ]] || return 0
+    for job in $(squeue --me -h -t PD -o %F | sort -u); do
+        current=$(scontrol show job -o "$job" | tr ' ' '\n' | sed -n 's/^ExcNodeList=//p' | head -n 1)
+        [[ -n $current && $current != "(null)" ]] || continue
+        cur=$(lrc_hostnames "$current")
+        kept=$(grep -vxF -f <(printf '%s\n' "$drop") <<< "$cur" | paste -sd, || true)
+        [[ $kept == "$(paste -sd, <<< "$cur")" ]] && continue
+        scontrol update JobId="$job" ExcNodeList="$kept" && echo "updated $job"
+    done
+}
+
 status_of() {   # status_of LAYER NODE RECHECK
     if [[ -s $rechecks ]] && awk -F'\t' -v n="$2" -v l="$1" '$1 == n && $2 == l {f = 1} END {exit !f}' "$rechecks"; then
         echo "rechecking"
@@ -142,9 +157,9 @@ cmd_add() {
 }
 
 cmd_remove() {
-    local layer=personal reason="" opt OPTIND=1 file node
-    while getopts "sm:" opt; do
-        case $opt in s) layer=shared ;; m) reason=$OPTARG ;; *) usage ;; esac
+    local layer=personal reason="" pending=1 opt OPTIND=1 file node removed=""
+    while getopts "sm:n" opt; do
+        case $opt in s) layer=shared ;; m) reason=$OPTARG ;; n) pending="" ;; *) usage ;; esac
     done
     shift $((OPTIND - 1))
     (( $# )) && [[ -n $reason && " $* " != *" -"* ]] || usage
@@ -155,7 +170,9 @@ cmd_remove() {
         drop_node "$file" "$node"
         history "$file" remove "$node" "reason=\"$reason\""
         [[ $layer == shared && -f $proposals ]] && sed -i "/^$node /d" "$proposals"
+        removed+=$node$'\n'
     done
+    [[ -z $pending || -z $removed ]] || release_pending "$removed"
     return 0
 }
 

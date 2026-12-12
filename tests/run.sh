@@ -346,7 +346,7 @@ SH
 cat > "$fake/scontrol" <<'SH'
 #!/bin/bash
 case "$1 $2" in
-    "show job") [[ ${@: -1} == 501 ]] && echo "JobId=501 ExcNodeList=n1.lr6 Partition=lr6" || echo "JobId=502 ExcNodeList=(null)" ;;
+    "show job") [[ ${@: -1} == 501 ]] && echo "JobId=501 ExcNodeList=${FAKE_EXC501:-n1.lr6} Partition=lr6" || echo "JobId=502 ExcNodeList=(null)" ;;
     "show hostnames") echo "n7.lr6"; echo "n8.lr6" ;;
     update*) printf '%s\n' "$*" >> "$FAKE_LOG" ;;
 esac
@@ -380,6 +380,9 @@ check "list --tsv has 6 fields per entry, no header" "$(awk -F'\t' '{print NF}' 
 check "list --tsv personal entry" "$(awk -F'\t' '$1 == "n8.lr6"' <<< "$out" | sed "s/$(date -d '+30 days' +%F)/RECHECK/")" "$(printf 'n8.lr6\tpersonal\tetna\tRECHECK\tok\tslow in bench')"
 check "list --tsv shared legacy entry" "$(awk -F'\t' '$1 == "n3.etna0"' <<< "$out")" "$(printf 'n3.etna0\tshared\t-\t-\tdue\tsomeone 2026-10, failed jobs')"
 exc remove -m "fixed by admins" n7.lr6
+check "remove leaves jobs without the node alone" "$(wc -l < "$tmp/scontrol.log")" "2"
+exc add -n -m x n9.lr6
+check "remove releases the node from pending jobs, keeping listed ones" "$(FAKE_EXC501=n1.lr6,n9.lr6,n3.etna0,n8.lr6 exc remove -m ok n9.lr6; tail -n 1 "$tmp/scontrol.log")" "$(printf 'updated 501\nupdate JobId=501 ExcNodeList=n1.lr6,n3.etna0,n8.lr6')"
 check "remove drops the entry and logs it" "$(grep -c '^n7.lr6 ' "$tmp/mine2") $(grep -c 'remove n7.lr6 .*fixed by admins' "$tmp/mine2.history")" "0 1"
 check "PATH tools see the personal entries" "$(EXCLUDE_NODES_FILE= LRC_PERSONAL_EXCLUDE_FILE="$tmp/mine2" bash "$ex")" "n8.lr6"
 # recheck: a due personal entry is benched against an idle node on no list, then housekeep removes it when healthy
