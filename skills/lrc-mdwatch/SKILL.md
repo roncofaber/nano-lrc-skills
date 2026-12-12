@@ -7,9 +7,9 @@ compatibility: Requires a Lawrencium (LBL LRC) account in the nano group; SLURM,
 
 # mdwatch on Lawrencium
 
-[mdwatch](https://github.com/roncofaber/mdwatch) polls your jobs every minute from a user timer and writes one JSON event per state change to `~/.local/state/mdwatch/events/`: SUBMITTED, STARTED, REQUEUED, PENDING_TOO_LONG (opt-in), DEPENDENCY_NEVER_SATISFIED, NEAR_TIMEOUT (90% of walltime), STALLED, SLOW and SHORT_OF_TARGET (opt-in), then the terminal state (FINISHED, FAILED, TIMEOUT, CANCELLED, OUT_OF_MEMORY, NODE_FAIL, ...). Terminal events carry the workdir, output paths, `time_used`, `cpu_efficiency` and `max_rss`: use them to size `--time` and `--mem`.
+[mdwatch](https://github.com/roncofaber/mdwatch) polls your jobs every minute from a user timer and writes one JSON event per state change to its `events/`: SUBMITTED, STARTED, REQUEUED, PENDING_TOO_LONG (opt-in), DEPENDENCY_NEVER_SATISFIED, NEAR_TIMEOUT (90% of walltime), STALLED, SLOW and SHORT_OF_TARGET (opt-in), then the terminal state (FINISHED, FAILED, TIMEOUT, CANCELLED, OUT_OF_MEMORY, NODE_FAIL, ...). Terminal events carry the workdir, output paths, `time_used`, `cpu_efficiency` and `max_rss`: use them to size `--time` and `--mem`.
 
-Install once per user: `/global/home/groups/nano/share/mdwatch/bin/mdwatch install`, then `mdwatch status`.
+Install once per user: `/global/home/groups/nano/share/mdwatch/bin/mdwatch install`, then `mdwatch status`. 0.16: [references/versions.md](references/versions.md).
 
 ## Waiting for jobs
 
@@ -27,7 +27,7 @@ mdwatch show JOBID 60                     # latest event, workdir, last 60 lines
 
 ## Long-lived watchers
 
-Agent background commands can die silently, with no output and no notification. Make nothing depend on the agent noticing in time:
+Agent background commands can die silently. Make nothing depend on the agent noticing in time:
 
 - Never make a submission wait on the agent. Dependent stages go in one job; a submission that waits for free nodes goes in the queue of a detached `lrc-node-window -q` (`lrc-nodes`).
 - Start what must outlive the session with `setsid nohup ... > /dev/null 2>&1 &`.
@@ -50,4 +50,4 @@ Forms, thresholds, node checks and the probe interface: [references/job-options.
 
 ## Failure diagnosis (optional)
 
-Copy `/global/home/groups/nano/share/mdwatch/examples/opencode-agent.sh` to `~/.config/mdwatch/hooks.d/20-opencode-agent.sh` and set `MDWATCH_AGENT_MODEL` in `~/.config/mdwatch/config.env`; it needs [opencode](https://opencode.ai) with a configured provider. On FAILED, TIMEOUT, OUT_OF_MEMORY, NODE_FAIL, BOOT_FAIL and STALLED it runs a read-only diagnosis (no edits, submissions or cancels; one per batch failing for the same cause) and writes `~/.local/state/mdwatch/agent_logs/<time>_<jobid>_<state>.log`.
+Copy `/global/home/groups/nano/share/mdwatch/examples/opencode-agent.sh` to `~/.config/mdwatch/hooks.d/20-opencode-agent.sh` and set `MDWATCH_AGENT_MODEL` in `~/.config/mdwatch/config.env`; it needs [opencode](https://opencode.ai) with a configured provider. On FAILED, TIMEOUT, OUT_OF_MEMORY, NODE_FAIL, BOOT_FAIL and STALLED it runs a read-only diagnosis (no edits, submissions or cancels; one per batch failing for the same cause) and writes `agent_logs/<time>_<jobid>_<state>.log` in the home.
