@@ -15,6 +15,7 @@ Commands on PATH (`lrc-cluster`, "Commands"); `-h` prints the usage. They skip t
 | `lrc-node-window -n N -p PARTS ...` | `node_window.sh` | waits for N usable idle nodes of one partition, then runs queued submissions |
 | `lrc-node-bench submit\|pairs\|report` | `node_bench.sh` | A/B compute benchmark of suspect nodes (a list, a hostlist or `job:ID`) against one good node; `pairs` tests every node pair for a bad link |
 | `lrc-job-nodes JOBID` | `job_nodes.sh` | load, swap and CPU clock of each node of a running job, suspects flagged |
+| `lrc-pend-check JOBID` | `pend_check.sh` | where a pending job could start now, with the `scontrol update` move |
 | `lrc-exclude add\|remove\|list\|recheck\|apply` | `exclude.sh` | the excluded-nodes registry: entries with reason, evidence and recheck date; `add` also updates your pending jobs |
 
 ## Where a job can start now
@@ -33,7 +34,7 @@ setsid nohup lrc-node-window -n N -p etna,etna_bigmem,etna_c40 -q QUEUE -l LOG >
 
 `QUEUE` holds one shell command per line; write it before starting the watcher, which exits when the queue is empty. When N usable nodes are idle, it runs the first line with `WINDOW_PARTITION` and `WINDOW_NODES` set, removes it and logs its output and exit code. Append lines while it runs; one watcher serves every waiting job. Its PID is in `LOG.pid` while it runs: stop it with `kill "$(cat LOG.pid)"`, never `pkill -f`, whose pattern also matches your own shell. Let the watcher submit, not the agent: an agent session can die before the window opens (`lrc-mdwatch`). A second watcher on the same log is refused, on any login node. Watchers with `-l` are registered on NFS, so `lrc-resume` restarts one that a login-node reboot killed (`lrc-mdwatch`).
 
-A job cannot wait on several partitions instead: `sbatch -p etna,etna_c40` is refused ("Multiple partition job request not supported"), and `--dependency=singleton` copies on two partitions do not race, because singleton also waits on pending same-name jobs. If a chain sits for days on a busy partition, move its pending jobs: `scontrol update JobId=J Partition=dirac1 Account=dirac1`.
+A job cannot wait on several partitions instead: `sbatch -p etna,etna_c40` is refused ("Multiple partition job request not supported"), and `--dependency=singleton` copies on two partitions do not race, because singleton also waits on pending same-name jobs.
 
 ## Slow or failing nodes
 

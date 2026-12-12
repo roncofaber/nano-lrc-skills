@@ -436,6 +436,44 @@ check "free_nodes drops excluded nodes" "$(PATH="$fake:$PATH" EXCLUDE_NODES_FILE
 check "free_nodes table" "$(PATH="$fake:$PATH" bash "$fn" -t etna | awk '{print $1, $2, $8}' | tr '\n' ' ')" "PARTITION IDLE FREE_GPUS etna 2  "
 check "free_nodes free GPUs" "$(PATH="$fake:$PATH" bash "$fn" etna_gpu)" "etna_gpu idle=1 alloc=0 mixed=1 unavailable=1 total=3 pending_jobs=0 free_gpus=V100:3"
 
+# pend_check.sh
+pc="$tmp/pcbin"; mkdir -p "$pc"; cp "$fake/sacctmgr" "$pc/"
+cat > "$pc/sinfo" <<'SH'
+#!/bin/bash
+if [[ "$*" == *"%P %c"* ]]; then printf '%s\n' 'dirac1 24' 'etna* 24' 'etna_bigmem 32' 'etna_c40 40'; exit 0; fi
+for a in "$@"; do [[ ${prev:-} == -p ]] && part=$a; prev=$a; done
+case $part in
+    dirac1) printf 'd1 down* x\nd2 drained x\nd3 alloc x\n' ;;
+    etna) printf 'e1 idle x\ne2 alloc x\n' ;;
+    etna_bigmem) printf 'b1 idle x\nb2 idle x\nb3 idle x\n' ;;
+    etna_c40) printf 'c1 idle x\n' ;;
+esac
+SH
+cat > "$pc/squeue" <<'SH'
+#!/bin/bash
+case "$*" in
+    *"-j 1"*) echo 'PENDING|dirac1|2|24|2-00:00:00|Resources' ;;
+    *"-j 2"*) echo 'PENDING|dirac1|2|24|2-00:00:00|Resources' ;;
+    *"-j 3"*) echo 'RUNNING|dirac1|2|24|2-00:00:00|None' ;;
+    *"-j"*) exit 1 ;;
+    *) seq 7 ;;
+esac
+SH
+cat > "$pc/scontrol" <<'SH'
+#!/bin/bash
+[[ $2 == job ]] && { echo 'JobId=1 Features=(null) Reason=Resources'; exit 0; }
+case $3 in etna_bigmem) echo 'MaxNodes=UNLIMITED MaxTime=3-00:00:00 MinNodes=0' ;; *) echo 'MaxTime=UNLIMITED' ;; esac
+SH
+chmod +x "$pc"/*
+pk="$repo/skills/lrc-nodes/scripts/pend_check.sh"
+out="$(PATH="$pc:$PATH" bash "$pk" 1)"
+check "pend_check counts the job's partition" "$(head -n 1 <<< "$out")" "dirac1: idle=0 alloc=1 mixed=0 unavailable=2 (down=1 drain=1) total=3 pending_jobs=7"
+check "pend_check suggests the move to partitions with enough idle nodes" "$(grep -c '^could start now' <<< "$out")$(grep -o 'on etna_bigmem (idle=3): .*' <<< "$out")" "1on etna_bigmem (idle=3): scontrol update JobId=1 Partition=etna_bigmem Account=nano"
+sed -i 's/|2|24|2-00/|4|24|2-00/' "$pc/squeue"
+check "pend_check says when no partition fits" "$(PATH="$pc:$PATH" bash "$pk" 2 | tail -n 1)" "no other partition can start it now"
+PATH="$pc:$PATH" bash "$pk" 3 >/dev/null 2>&1; check "pend_check refuses a running job" "$?" "2"
+PATH="$pc:$PATH" bash "$pk" 9 >/dev/null 2>&1; check "pend_check refuses an unknown job" "$?" "2"
+
 # jobs.sh
 mkdir -p "$tmp/proj/a" "$tmp/projx"
 cat > "$fake/squeue" <<SH

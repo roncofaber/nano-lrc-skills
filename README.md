@@ -107,6 +107,7 @@ Every command prints its usage with `-h`.
 | `lrc-node-window` | `lrc-nodes` | waits for N idle nodes of one partition, then runs queued submissions |
 | `lrc-node-bench` | `lrc-nodes` | A/B benchmark of suspect nodes or a job's nodes, report of degraded nodes |
 | `lrc-job-nodes` | `lrc-nodes` | Load, swap and CPU clock of each node of a running job, with the suspect nodes flagged |
+| `lrc-pend-check` | `lrc-nodes` | Node states of a pending job's partition and the uncharged partitions that could start it now, with the `scontrol update` move command |
 | `lrc-exclude` | `lrc-nodes` | the excluded-nodes registry: add, remove, list, recheck, daily housekeeping |
 | `lrc-lammps-engine` | `lrc-lammps` | module, resolved executable and sha256 of a LAMMPS build |
 | `lrc-lammps-perf` | `lrc-lammps` | ranks, steps/s and ns/day from LAMMPS logs |

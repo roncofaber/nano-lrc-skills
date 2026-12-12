@@ -121,3 +121,23 @@ lrc_watcher_state() {
     [[ $out == alive || $out == dead* ]] && echo "$out" || echo unreachable
 }
 
+
+# lrc_node_counts PART: "IDLE ALLOC MIXED UNAVAILABLE TOTAL DOWN DRAIN" from sinfo. IDLE is the exact "idle" state minus
+# the excluded nodes; UNAVAILABLE is everything else (drained, down, reserved, idle*, excluded); DOWN and DRAIN
+# are the subsets in a down or drain(ing/ed) state.
+lrc_node_counts() {
+    local excluded
+    excluded=$(lrc_excluded_nodes | tr ',' ' ') || return 2
+    sinfo -h -N -p "$1" -O 'NodeList:60,StateCompact:20' | sort -u | awk -v excluded="$excluded" '
+        BEGIN { n = split(excluded, list, " "); for (i = 1; i <= n; i++) skip[list[i]] = 1 }
+        {
+            total++
+            if ($2 == "idle" && !($1 in skip)) idle++
+            else if ($2 ~ /^alloc/) alloc++
+            else if ($2 ~ /^mix/) mixed++
+            else unavailable++
+            if ($2 ~ /^down/) down++
+            if ($2 ~ /^dr(ain|ng)/) drain++
+        }
+        END { printf "%d %d %d %d %d %d %d\n", idle, alloc, mixed, unavailable, total, down, drain }'
+}
