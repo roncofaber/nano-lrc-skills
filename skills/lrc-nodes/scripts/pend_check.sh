@@ -11,6 +11,7 @@
 # Moves are offered only for the reasons Resources, Priority, ReqNodeNotAvail and Partition*; any other reason prints
 # "a move will not help: REASON". A job with a reservation ("reserved: NAME") or a constraint ("check features: ...")
 # gets no move line. Partitions in LRC_BIGMEM_PARTITIONS are offered, marked (bigmem), only when no other fits.
+# A memory request equal to the partition default (DefMemPerNode, or DefMemPerCPU x cpus) counts as not requested.
 # QOS size limits (MaxTRES, GrpTRES) are not checked. Exits 2 for a job that is not pending or not found.
 set -euo pipefail
 usage() { sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; }
@@ -47,6 +48,16 @@ want=$(seconds "$limit")
 need_mem=0
 if [[ -n $(field MinMemoryNode) ]]; then need_mem=$(mb "$(field MinMemoryNode)")
 elif [[ -n $(field MinMemoryCPU) ]]; then need_mem=$(( $(mb "$(field MinMemoryCPU)") * cpus )); fi
+if (( need_mem > 0 )); then
+    for part in ${parts//,/ }; do
+        pdetail=$(scontrol show partition "$part" 2>/dev/null || true)
+        def_node=$(grep -o 'DefMemPerNode=[0-9]*' <<< "$pdetail" | cut -d= -f2 || true)
+        def_cpu=$(grep -o 'DefMemPerCPU=[0-9]*' <<< "$pdetail" | cut -d= -f2 || true)
+        for def in "${def_node:-}" "$(( ${def_cpu:-0} * cpus ))"; do
+            [[ -n $def ]] && (( def > 0 )) && (( need_mem - def <= 1024 && def - need_mem <= 1024 )) && need_mem=0
+        done
+    done
+fi
 job_gpu=$(grep -oiE 'gpu(:[A-Za-z0-9_-]+)?(:[0-9]+)?' <<< "$(field TresPerNode)$(field Gres)$(field TresPerJob)" | head -n 1 || true)
 job_gpu_type=$(awk -F: '$2 !~ /^[0-9]+$/ { print tolower($2) }' <<< "$job_gpu")
 

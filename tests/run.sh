@@ -469,7 +469,7 @@ SH
 cat > "$pc/scontrol" <<'SH'
 #!/bin/bash
 [[ $2 == job ]] && { echo "JobId=$3 ${PC_EXTRA:-} NumNodes=2-2 NumCPUs=${PC_CPUS:-48} Features=(null) Reservation=(null)"; exit 0; }
-case $3 in etna_bigmem) echo 'MaxNodes=UNLIMITED MaxTime=3-00:00:00 MinNodes=0' ;; *) echo 'MaxTime=UNLIMITED' ;; esac
+case $3 in dirac1) echo 'MaxTime=UNLIMITED DefMemPerNode=256000' ;; etna_bigmem) echo 'MaxNodes=UNLIMITED MaxTime=3-00:00:00 MinNodes=0' ;; *) echo 'MaxTime=UNLIMITED' ;; esac
 SH
 chmod +x "$pc"/*
 pk="$repo/skills/lrc-nodes/scripts/pend_check.sh"
@@ -480,6 +480,7 @@ check "pend_check offers a regular partition with QOS and no bigmem or GPU one" 
 check "pend_check offers bigmem only when nothing else fits" "$(PC_CPUS=72 pcheck 4 | grep '^could start')" "could start now on etna_bigmem (bigmem) (idle=3): scontrol update JobId=4 Partition=etna_bigmem Account=nano QOS=normal"
 check "pend_check skips partitions with fewer cores per node" "$(PC_CPUS=66 pcheck 1 | sed -n 2p)|$(PC_CPUS=66 pcheck 1 | grep -c '^could start')" "job 1: 2 nodes x 33 cpus, limit 2-00:00:00, reason Resources|0"
 check "pend_check skips partitions with too little memory" "$(PC_EXTRA=MinMemoryNode=150G pcheck 1 | grep -o 'on [a-z_0-9]* (bigmem)')|$(PC_EXTRA=MinMemoryNode=300G pcheck 1 | tail -n 1)" "on etna_bigmem (bigmem)|no other partition can start it now"
+check "pend_check ignores a memory request equal to the partition default" "$(PC_EXTRA=MinMemoryNode=250G pcheck 1 | grep -c 'could start now on etna ')" "1"
 check "pend_check matches the GPU type" "$(PC_EXTRA=TresPerNode=gres/gpu:V100:1 pcheck 1 | grep -o 'on [a-z_0-9]* ')|$(PC_EXTRA=TresPerNode=gres/gpu:A100:1 pcheck 1 | tail -n 1)" "on etna_c40 |no other partition can start it now"
 check "pend_check says a move will not help for a dependency" "$(pcheck 5 | tail -n 1)" "a move will not help: Dependency"
 check "pend_check offers no move for a reservation" "$(PC_EXTRA=Reservation=maint pcheck 1 | tail -n 1)" "reserved: maint"
