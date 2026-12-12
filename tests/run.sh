@@ -375,6 +375,10 @@ exc add -s -m x n9.etna0 >/dev/null 2>&1; check "shared list needs LRC_EDIT_SHAR
 out="$(exc list)"
 check "legacy shared entry is due" "$(awk '$2 == "n3.etna0" {print $1, $7}' <<< "$out")" "shared due"
 check "new personal entry is ok" "$(awk '$2 == "n8.lr6" {print $1, $7}' <<< "$out")" "personal ok"
+out="$(exc list --tsv)"
+check "list --tsv has 6 fields per entry, no header" "$(awk -F'\t' '{print NF}' <<< "$out" | sort -u) $(grep -c '^LAYER' <<< "$out")" "6 0"
+check "list --tsv personal entry" "$(awk -F'\t' '$1 == "n8.lr6"' <<< "$out" | sed "s/$(date -d '+30 days' +%F)/RECHECK/")" "$(printf 'n8.lr6\tpersonal\tetna\tRECHECK\tok\tslow in bench')"
+check "list --tsv shared legacy entry" "$(awk -F'\t' '$1 == "n3.etna0"' <<< "$out")" "$(printf 'n3.etna0\tshared\t-\t-\tdue\tsomeone 2026-10, failed jobs')"
 exc remove -m "fixed by admins" n7.lr6
 check "remove drops the entry and logs it" "$(grep -c '^n7.lr6 ' "$tmp/mine2") $(grep -c 'remove n7.lr6 .*fixed by admins' "$tmp/mine2.history")" "0 1"
 check "PATH tools see the personal entries" "$(EXCLUDE_NODES_FILE= LRC_PERSONAL_EXCLUDE_FILE="$tmp/mine2" bash "$ex")" "n8.lr6"
