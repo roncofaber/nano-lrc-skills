@@ -4,7 +4,8 @@
 # reason, evidence and a recheck-by date; removals go to LIST.history. Rechecks are lrc-node-bench A/B runs.
 # usage: lrc-exclude add [-s] -m REASON [-e EVIDENCE] [-d DAYS] [-n] NODE...   add nodes, update your pending jobs
 #        lrc-exclude remove [-s] -m REASON NODE...                           remove nodes, logged in the history
-#        lrc-exclude list [-d]                    entries of both lists with age and status; -d only due ones
+#        lrc-exclude list [--tsv] [-d]            entries of both lists with age and status; -d only due ones; --tsv: no
+#                                                 header, tab-separated NODE LAYER PARTITION RECHECK STATUS REASON
 #        lrc-exclude apply                        merge every excluded node into your pending jobs' ExcNodeList
 #        lrc-exclude recheck [-x] [NODE...]       plan (or with -x submit) benches of due entries or the given nodes
 #        lrc-exclude housekeep                    collect finished rechecks, then submit due ones (for the timer)
@@ -159,8 +160,18 @@ cmd_remove() {
 }
 
 cmd_list() {
-    local due="" layer node part added by recheck reason evidence st age
-    case ${1:-} in -d) due=1 ;; "") ;; *) usage ;; esac
+    local due="" tsv="" layer node part added by recheck reason evidence st age arg
+    for arg in "$@"; do
+        case $arg in -d) due=1 ;; --tsv) tsv=1 ;; *) usage ;; esac
+    done
+    if [[ -n $tsv ]]; then
+        all_entries | while IFS=$'\t' read -r layer node part added by recheck reason evidence; do
+            st=$(status_of "$layer" "$node" "$recheck")
+            [[ -z $due || $st == due || $st == propose-remove ]] || continue
+            printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$node" "$layer" "$part" "$recheck" "$st" "$(printf '%s' "$reason" | tr '\t\n' '  ')"
+        done
+        return 0
+    fi
     {
         echo -e "LAYER\tNODE\tPARTITION\tADDED\tAGE_DAYS\tRECHECK\tSTATUS\tBY\tREASON"
         all_entries | while IFS=$'\t' read -r layer node part added by recheck reason evidence; do
