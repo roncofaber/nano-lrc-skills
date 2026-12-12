@@ -452,16 +452,16 @@ SH
 cat > "$pc/squeue" <<'SH'
 #!/bin/bash
 case "$*" in
-    *"-j 1"*) echo 'PENDING|dirac1|2|24|2-00:00:00|Resources' ;;
-    *"-j 2"*) echo 'PENDING|dirac1|2|24|2-00:00:00|Resources' ;;
-    *"-j 3"*) echo 'RUNNING|dirac1|2|24|2-00:00:00|None' ;;
+    *"-j 1"*) echo 'PENDING|dirac1|2|2-00:00:00|Resources' ;;
+    *"-j 2"*) echo 'PENDING|dirac1|2|2-00:00:00|Resources' ;;
+    *"-j 3"*) echo 'RUNNING|dirac1|2|2-00:00:00|None' ;;
     *"-j"*) exit 1 ;;
     *) seq 7 ;;
 esac
 SH
 cat > "$pc/scontrol" <<'SH'
 #!/bin/bash
-[[ $2 == job ]] && { echo 'JobId=1 Features=(null) Reason=Resources'; exit 0; }
+[[ $2 == job ]] && { echo "JobId=$3 NumNodes=2-2 NumCPUs=${PC_CPUS:-48} Features=(null) Reason=Resources"; exit 0; }
 case $3 in etna_bigmem) echo 'MaxNodes=UNLIMITED MaxTime=3-00:00:00 MinNodes=0' ;; *) echo 'MaxTime=UNLIMITED' ;; esac
 SH
 chmod +x "$pc"/*
@@ -469,7 +469,10 @@ pk="$repo/skills/lrc-nodes/scripts/pend_check.sh"
 out="$(PATH="$pc:$PATH" bash "$pk" 1)"
 check "pend_check counts the job's partition" "$(head -n 1 <<< "$out")" "dirac1: idle=0 alloc=1 mixed=0 unavailable=2 (down=1 drain=1) total=3 pending_jobs=7"
 check "pend_check suggests the move to partitions with enough idle nodes" "$(grep -c '^could start now' <<< "$out")$(grep -o 'on etna_bigmem (idle=3): .*' <<< "$out")" "1on etna_bigmem (idle=3): scontrol update JobId=1 Partition=etna_bigmem Account=nano"
-sed -i 's/|2|24|2-00/|4|24|2-00/' "$pc/squeue"
+out="$(PC_CPUS=66 PATH="$pc:$PATH" bash "$pk" 1)"
+check "pend_check skips partitions with fewer cores per node" "$(sed -n 2p <<< "$out")|$(grep -c 'could start now on etna_bigmem' <<< "$out")|$(grep -c 'could start now on etna_c40' <<< "$out")" "job 1: 2 nodes x 33 cpus, limit 2-00:00:00, reason Resources|0|0"
+check "pend_check does not offer a 32-core partition for 40 cpus per node" "$(PC_CPUS=80 PATH="$pc:$PATH" bash "$pk" 1 | grep -c 'could start now')" "0"
+sed -i 's/|2|2-00/|4|2-00/' "$pc/squeue"
 check "pend_check says when no partition fits" "$(PATH="$pc:$PATH" bash "$pk" 2 | tail -n 1)" "no other partition can start it now"
 PATH="$pc:$PATH" bash "$pk" 3 >/dev/null 2>&1; check "pend_check refuses a running job" "$?" "2"
 PATH="$pc:$PATH" bash "$pk" 9 >/dev/null 2>&1; check "pend_check refuses an unknown job" "$?" "2"

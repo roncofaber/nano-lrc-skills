@@ -16,12 +16,15 @@ usage() { sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; }
 source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../../../lib/lrc.sh"
 (( $# == 1 )) && [[ $1 =~ ^[0-9]+$ ]] || { usage >&2; exit 2; }
 job=$1
-row=$(squeue -h -j "$job" -o '%T|%P|%D|%c|%l|%r' 2>/dev/null | head -n 1) || true
+row=$(squeue -h -j "$job" -o '%T|%P|%D|%l|%r' 2>/dev/null | head -n 1) || true
 [[ -n $row ]] || lrc_die "job $job not found"
-IFS='|' read -r state parts nodes cpus limit reason <<< "$row"
+IFS='|' read -r state parts nodes limit reason <<< "$row"
 [[ $state == PENDING ]] || lrc_die "job $job is $state, not pending"
-cpus=${cpus%[KkMm]}
-features=$(scontrol show job "$job" 2>/dev/null | grep -o 'Features=[^ ]*' | head -n 1 | cut -d= -f2 || true)
+detail=$(scontrol show job "$job" 2>/dev/null || true)
+total_cpus=$(grep -o 'NumCPUs=[0-9]*' <<< "$detail" | head -n 1 | cut -d= -f2 || true)
+[[ $total_cpus =~ ^[0-9]+$ ]] || lrc_die "cannot read NumCPUs of job $job"
+cpus=$(( (total_cpus + nodes - 1) / nodes ))
+features=$(grep -o 'Features=[^ ]*' <<< "$detail" | head -n 1 | cut -d= -f2 || true)
 
 seconds() {
     awk -v t="$1" 'BEGIN {
