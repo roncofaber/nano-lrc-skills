@@ -408,6 +408,9 @@ check "proposal shows in list" "$(exc list -d | awk '$2 == "n3.etna0" {print $7}
 exc add -n -m x n5.busy >/dev/null
 sed -i 's/recheck=[0-9-]*/recheck=2020-01-01/' "$tmp/mine2"
 check "busy node is not rechecked" "$(exc recheck | grep busy)" "skip n5.busy: not idle"
+LRC_ALLOW_CHARGED=1 exc recheck -x -q n5.busy >/dev/null
+check "queued recheck benches a busy node with the long deadline" "$(grep -c $'^n5.busy\t.*--deadline=now+2days.*\tqueued$' "$tmp/xstate/rechecks.tsv")" "1"
+check "housekeep keeps a queued recheck pending" "$(FAKE_PENDING=1 exc housekeep | grep -c 'did not start') $(grep -c '^n5.busy' "$tmp/xstate/rechecks.tsv")" "0 1"
 exc add -n -m x n1.bogus >/dev/null 2>&1; check "add refuses a node SLURM does not know" "$?$(grep -c bogus "$tmp/mine2")" "20"
 exc add -n -m x n1.etna0 -d >/dev/null 2>&1; check "add refuses a stray option" "$?$(grep -c '^-' "$tmp/mine2")" "20"
 exc list -x >/dev/null 2>&1; check "list refuses an unknown option" "$?" "2"
@@ -531,6 +534,14 @@ check "job_nodes flags heavy swapping, slow clocks and IB faults, not light swap
 check "job_nodes -s prints only the suspects" "$(PATH="$jn:$PATH" bash "$repo/skills/lrc-nodes/scripts/job_nodes.sh" -s 42)" "$(printf 'n1 SWAPPING si=140 so=0\nn4 SLOW_CLOCK 799MHz (median 2500)\nn5 IB_RATE 40Gb/s (best 56) IB_ERRORS +4 in 5 s')"
 check "node_bench report explains an empty folder" "$(bash "$repo/skills/lrc-nodes/scripts/node_bench.sh" report "$tmp" 2>&1 >/dev/null | grep -c "no benchmark results")" "1"
 bash "$repo/skills/lrc-nodes/scripts/node_bench.sh" submit etna >/dev/null 2>&1; check "node_bench submit needs two nodes" "$?" "2"
+nbf="$tmp/nbfake" && mkdir -p "$nbf" && cp "$fake/sacctmgr" "$fake/sinfo" "$nbf/"
+printf '#!/bin/bash\n[[ "$*" == *"-n n0214"* ]] && echo etna_bigmem || echo "etna*"\n' > "$nbf/sinfo.nodes"
+printf '#!/bin/bash\n[[ "$*" == *"-w n0068 "* ]] && { echo "sbatch: error: Requested node configuration is not available" >&2; exit 1; }\nfor a; do [[ $a == -p ]] && p=1 && continue; [[ ${p:-} == 1 ]] && echo "job-$a" && p=; done\n' > "$nbf/sbatch"
+chmod +x "$nbf/sinfo.nodes" "$nbf/sbatch"
+out=$(cd "$tmp" && PATH="$nbf:$PATH" bash "$repo/skills/lrc-nodes/scripts/node_bench.sh" submit etna n0068,n0214 n0013 "$tmp/nbs" 2>"$tmp/nbs.err"); rc=$?
+check "node_bench submit benches each node in its own partition and goes on past a failed submission" \
+    "$(echo $out) rc=$rc $(grep -c 'n0068: sbatch failed: sbatch: error: Requested node' "$tmp/nbs.err") $(grep -c 'n0214 is in etna_bigmem, not etna' "$tmp/nbs.err")" \
+    "job-etna_bigmem job-etna rc=1 1 1"
 pb="$tmp/pb" && mkdir -p "$pb"
 printf 'NODEPAIR a,b etna 48 9000\nNODEPAIR a,c etna 48 9200\nNODEPAIR b,c etna 48 9100\nNODEPAIR a,d etna 48 900\nNODEPAIR b,d etna 48 950\nNODEPAIR c,d etna 48 1000\n' > "$pb/nodebench-pair-1.out"
 check "node_bench pairs report singles out the node every slow pair shares" "$(bash "$repo/skills/lrc-nodes/scripts/node_bench.sh" report "$pb")" "$(printf 'pairs: d 3 950.0 10 SLOW_PAIRS\npairs: a 3 9000.0 99\npairs: b 3 9000.0 99\npairs: c 3 9100.0 100')"

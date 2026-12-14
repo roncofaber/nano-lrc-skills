@@ -8,7 +8,8 @@
 #        lrc-exclude list [--tsv] [-d]            entries of both lists with age and status; -d only due ones; --tsv: no
 #                                                 header, tab-separated NODE LAYER PARTITION RECHECK STATUS REASON
 #        lrc-exclude apply                        merge every excluded node into your pending jobs' ExcNodeList
-#        lrc-exclude recheck [-x] [NODE...]       plan (or with -x submit) benches of due entries or the given nodes
+#        lrc-exclude recheck [-x] [-q] [NODE...]  plan (or with -x submit) benches of due entries or the given nodes;
+#                                                 -q queues them on busy nodes too (see below)
 #        lrc-exclude housekeep                    collect finished rechecks, then submit due ones (for the timer)
 #        lrc-exclude timer on|off                 systemd user timer running housekeep every 4 hours
 # -n leaves pending jobs alone. -s targets the shared list and needs LRC_EDIT_SHARED=1, set only after the user agreed: it changes every member's
@@ -16,7 +17,9 @@
 # proposed for removal (status "propose-remove"), or removed with LRC_AUTOREMOVE_SHARED=1. A result moves the recheck
 # date on by DAYS, a recheck without a result by one day.
 # A recheck is submitted only while the node and an unlisted reference node of its partition are both idle, with
-# sbatch --deadline=LRC_RECHECK_DEADLINE (default now+30minutes); housekeep cancels recheck jobs still pending.
+# sbatch --deadline=LRC_RECHECK_DEADLINE (default now+30minutes); housekeep cancels recheck jobs still pending. With -q a
+# node that is up but busy is queued too, against an unlisted node of its partition that is up, with
+# --deadline=LRC_RECHECK_QUEUE_DEADLINE (default now+2days); housekeep leaves those pending and collects them later.
 # Rechecks run for personal entries, for shared ones only with LRC_RECHECK_SHARED=1, and on charged partitions only
 # with LRC_RECHECK_CHARGED=1 or LRC_ALLOW_CHARGED=1. Housekeeping prints only what it did, for its log.
 set -euo pipefail
@@ -202,15 +205,16 @@ cmd_list() {
 }
 
 # reference node: an idle node of the partition that is on no exclusion list
-reference_node() {
+reference_node() {    # reference_node PARTITION [up]: idle, or with "up" any node that is up
     local excluded
     excluded=$(lrc_excluded_nodes | tr ',' '\n')
-    sinfo -h -N -p "$1" -o '%N %t' 2>/dev/null | awk '$2 == "idle" {print $1}' | sort -u | grep -vxF -f <({ printf '%s\n' "$excluded"; echo x; } | grep .) | head -n 1 || true
+    sinfo -h -N -p "$1" -o '%N %t' 2>/dev/null | awk -v up="${2:-}" '$2 == "idle" || (up && $2 ~ /^(mix|alloc|comp)$/) {print $1}' | sort -u | grep -vxF -f <({ printf '%s\n' "$excluded"; echo x; } | grep .) | head -n 1 || true
 }
 
 cmd_recheck() {
-    local submit="" opt OPTIND=1 wanted layer node part added by recheck reason evidence st ref dir jobs charged
-    while getopts "x" opt; do case $opt in x) submit=1 ;; *) usage ;; esac; done
+    local submit="" queue="" opt OPTIND=1 wanted layer node part added by recheck reason evidence st ref dir jobs charged
+    local nstate deadline
+    while getopts "xq" opt; do case $opt in x) submit=1 ;; q) queue=up ;; *) usage ;; esac; done
     shift $((OPTIND - 1))
     wanted=$(for a in "$@"; do lrc_hostnames "$a"; done)
     mkdir -p "$state"
@@ -231,28 +235,35 @@ cmd_recheck() {
             echo "skip $node: $part is charged (set LRC_RECHECK_CHARGED=1 to recheck it)"
             continue
         fi
-        [[ $(sinfo -h -N -n "$node" -o %t 2>/dev/null | head -n 1) == idle ]] || { echo "skip $node: not idle"; continue; }
-        ref=$(reference_node "$part")
-        [[ -n $ref ]] || { echo "skip $node: no idle reference node in $part"; continue; }
+        nstate=$(sinfo -h -N -n "$node" -o %t 2>/dev/null | head -n 1)
+        if [[ -n $queue ]]; then
+            [[ $nstate =~ ^(idle|mix|alloc|comp)$ ]] || { echo "skip $node: not up (${nstate:-unknown})"; continue; }
+        else
+            [[ $nstate == idle ]] || { echo "skip $node: not idle"; continue; }
+        fi
+        ref=$(reference_node "$part" "$queue")
+        [[ -n $ref ]] || { echo "skip $node: no ${queue:-idle} reference node in $part"; continue; }
         if [[ -z $submit ]]; then
-            echo "would recheck $layer $node on $part against $ref"
+            echo "would ${queue:+queue a }recheck $layer $node on $part against $ref"
             continue
         fi
         dir=$state/rechecks/$(date +%Y%m%dT%H%M%S)_$node
-        jobs=$(LRC_ALLOW_CHARGED=1 LRC_BENCH_DEADLINE=${LRC_RECHECK_DEADLINE:-now+30minutes} bash "$here/node_bench.sh" submit "$part" "$node" "$ref" "$dir" | paste -sd,) || {
+        deadline=${LRC_RECHECK_DEADLINE:-now+30minutes}
+        [[ -z $queue ]] || deadline=${LRC_RECHECK_QUEUE_DEADLINE:-now+2days}
+        jobs=$(LRC_ALLOW_CHARGED=1 LRC_BENCH_DEADLINE=$deadline bash "$here/node_bench.sh" submit "$part" "$node" "$ref" "$dir" | paste -sd,) || {
             echo "recheck $node: submission failed"; continue; }
-        printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$node" "$layer" "$part" "$dir" "$jobs" "$today" "$ref" >> "$rechecks"
-        echo "recheck $layer $node on $part against $ref: jobs $jobs"
+        printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$node" "$layer" "$part" "$dir" "$jobs" "$today" "$ref" "${queue:+queued}" >> "$rechecks"
+        echo "${queue:+queued }recheck $layer $node on $part against $ref: jobs $jobs"
     done
 }
 
 collect() {
-    local node layer part dir jobs date ref states report line pct file keep=""
+    local node layer part dir jobs date ref queued states report line pct file keep=""
     [[ -s $rechecks ]] || return 0
-    while IFS=$'\t' read -r node layer part dir jobs date ref; do
+    while IFS=$'\t' read -r node layer part dir jobs date ref queued; do
         states=$(squeue -h -j "$jobs" -o %T 2>/dev/null || true)
-        if [[ -n $states ]] && grep -qv '^PENDING$' <<< "$states"; then
-            keep+="$node"$'\t'"$layer"$'\t'"$part"$'\t'"$dir"$'\t'"$jobs"$'\t'"$date"$'\t'"$ref"$'\n'
+        if [[ -n $states ]] && { [[ $queued == queued ]] || grep -qv '^PENDING$' <<< "$states"; }; then
+            keep+="$node"$'\t'"$layer"$'\t'"$part"$'\t'"$dir"$'\t'"$jobs"$'\t'"$date"$'\t'"$ref"$'\t'"$queued"$'\n'
             continue
         fi
         if [[ -n $states ]]; then
