@@ -17,7 +17,7 @@
 # below the job's nodes or total cpus; one sacctmgr call per QOS. Group limits (GrpTRES) are not checked. Exits 2 for a job that is not pending or not found.
 # --move acts only for the reasons Resources and Priority, and only when the job's own estimated start is unknown or more
 # than LRC_MOVE_AFTER minutes away (default 30). A target needs LRC_MOVE_MARGIN idle usable nodes beyond the job's
-# (default 1) and must be uncharged; a constraint its nodes lack and a MinCPUsNode above its cores are cleared. It
+# (default 1) and must be uncharged; a job pinned to nodes (ReqNodeList, sbatch -w) is never moved; a constraint its nodes lack and a MinCPUsNode above its cores are cleared. It
 # prints "moved JOBID from OLD to NEW (idle=N)", with -n "would move ..." and no change, or why it did not move.
 set -euo pipefail
 usage() { sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; }
@@ -95,6 +95,8 @@ esac
 [[ -z $features || -n $move ]] || { echo "check features: $features"; exit 0; }
 margin=0
 if [[ -n $move ]]; then
+    pinned=$(field ReqNodeList)
+    [[ -z $pinned || $pinned == "(null)" ]] || { echo "not moved: pinned to $pinned"; exit 0; }
     margin=${LRC_MOVE_MARGIN:-1}
     start=$(squeue -h --start -j "$job" -o %S 2>/dev/null | head -n 1 || true)
     if [[ $start =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T ]] && start_s=$(date -d "$start" +%s 2>/dev/null) &&
