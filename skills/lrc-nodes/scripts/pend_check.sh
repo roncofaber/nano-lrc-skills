@@ -3,6 +3,7 @@
 # partition (lrc-partitions) with enough usable idle nodes, cores per node, memory per node, matching GPUs and
 # MaxTime for it. Read-only: it prints the scontrol command to move the job and never runs it.
 # usage: lrc-pend-check JOBID
+#        lrc-pend-check --move [-n] JOBID PART[:PART...]   move the job to the first listed partition that can start it
 # Output, one fact per line (short enough for a phone; mdwatch pend_check shows the first 20 lines):
 #   PART: idle=N alloc=N mixed=N unavailable=N (down=N drain=N) total=N pending_jobs=N
 #   job J: N nodes x C cpus, limit T, reason R
@@ -14,10 +15,22 @@
 # A memory request equal to the partition default (DefMemPerNode, or DefMemPerCPU x cpus) counts as not requested.
 # A candidate is skipped when its QOS caps the job: MaxWall below the time limit, or the per-job node or cpu limit (MaxTRESPerJob)
 # below the job's nodes or total cpus; one sacctmgr call per QOS. Group limits (GrpTRES) are not checked. Exits 2 for a job that is not pending or not found.
+# --move acts only for the reasons Resources and Priority, and only when the job's own estimated start is unknown or more
+# than LRC_MOVE_AFTER minutes away (default 30). A target needs LRC_MOVE_MARGIN idle usable nodes beyond the job's
+# (default 1) and must be uncharged; a constraint its nodes lack and a MinCPUsNode above its cores are cleared. It
+# prints "moved JOBID from OLD to NEW (idle=N)", with -n "would move ..." and no change, or why it did not move.
 set -euo pipefail
 usage() { sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; }
 [[ ${1:-} == -h || ${1:-} == --help ]] && { usage; exit 0; }
 source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../../../lib/lrc.sh"
+move="" dry=""
+if [[ ${1:-} == --move ]]; then
+    shift
+    [[ ${1:-} == -n ]] && { dry=1; shift; }
+    (( $# == 2 )) && [[ $2 =~ ^[A-Za-z0-9_:-]+$ ]] || { usage >&2; exit 2; }
+    move=${2//:/ }
+    set -- "$1"
+fi
 (( $# == 1 )) && [[ $1 =~ ^[0-9]+(_[0-9]+)?$ ]] || { usage >&2; exit 2; }
 job=$1
 rows=$(squeue -h -j "$job" -o '%T|%P|%D|%l|%r' 2>/dev/null) || true
@@ -74,11 +87,21 @@ done
 echo "job $job: $nodes nodes x $cpus cpus, limit $limit, reason $reason"
 
 case $reason in
-    Resources|Priority|ReqNodeNotAvail*|Partition*) ;;
+    Resources|Priority) ;;
+    ReqNodeNotAvail*|Partition*) [[ -z $move ]] || { echo "not moved: reason $reason"; exit 0; } ;;
     *) echo "a move will not help: $reason"; exit 0 ;;
 esac
 [[ -z $reservation ]] || { echo "reserved: $reservation"; exit 0; }
-[[ -z $features ]] || { echo "check features: $features"; exit 0; }
+[[ -z $features || -n $move ]] || { echo "check features: $features"; exit 0; }
+margin=0
+if [[ -n $move ]]; then
+    margin=${LRC_MOVE_MARGIN:-1}
+    start=$(squeue -h --start -j "$job" -o %S 2>/dev/null | head -n 1 || true)
+    if [[ $start =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T ]] && start_s=$(date -d "$start" +%s 2>/dev/null) &&
+            (( start_s - $(date +%s) <= ${LRC_MOVE_AFTER:-30} * 60 )); then
+        echo "not moved: estimated to start on $parts at $start"; exit 0
+    fi
+fi
 
 fits() {
     local part=$1 gres mem maxtime
@@ -94,7 +117,7 @@ fits() {
     (( ${mem:-0} >= need_mem )) || return 1
     counts=$(lrc_node_counts "$part") || return 1
     read -r idle _ <<< "$counts"
-    (( idle >= nodes ))
+    (( idle >= nodes + margin ))
 }
 declare -A qos_limits
 qos_ok() {
@@ -110,6 +133,24 @@ qos_ok() {
         for (i = 1; i <= n; i++) { split(a[i], kv, "="); if (kv[1] == "node" && nodes + 0 > kv[2]) exit 1; if (kv[1] == "cpu" && cpus + 0 > kv[2]) exit 1 }
     }'
 }
+if [[ -n $move ]]; then
+    mincpus=$(field MinCPUsNode)
+    available=$(lrc_partitions)
+    for part in $move; do
+        read -r _ account cores qos charged < <(awk -v p="$part" '$1 == p' <<< "$available") || continue
+        [[ $charged == no && " ${parts//,/ } " != *" $part "* ]] || continue
+        (( cores >= cpus )) && fits "$part" && qos_ok "$qos" || continue
+        upd=(scontrol update JobId="$job" Partition="$part" Account="$account" QOS="$qos")
+        [[ -z $features ]] || sinfo -h -p "$part" -o %f | tr ',&|' '\n\n\n' | grep -qxF -- "$features" || upd+=(Features=)
+        [[ $mincpus =~ ^[0-9]+$ ]] && (( mincpus > cores )) && upd+=(MinCPUsNode=1)
+        if [[ -n $dry ]]; then echo "would move $job from $parts to $part (idle=$idle): ${upd[*]}"; exit 0; fi
+        "${upd[@]}" || lrc_die "move of $job to $part failed" 1
+        echo "moved $job from $parts to $part (idle=$idle)"
+        exit 0
+    done
+    echo "not moved: no listed partition can start it now"
+    exit 0
+fi
 found=0 bigmem=()
 while read -r part account cores qos charged; do
     [[ $charged == no && " ${parts//,/ } " != *" $part "* ]] || continue

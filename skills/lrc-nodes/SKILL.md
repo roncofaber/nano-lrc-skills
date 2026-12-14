@@ -15,7 +15,7 @@ Commands on PATH (`lrc-cluster`, "Commands"); `-h` prints the usage. They skip t
 | `lrc-node-window -n N -p PARTS ...` | `node_window.sh` | waits for N usable idle nodes of one partition, then runs queued submissions |
 | `lrc-node-bench submit\|pairs\|report` | `node_bench.sh` | A/B compute benchmark of suspect nodes (a list, a hostlist or `job:ID`) against one good node; `pairs` tests every node pair for a bad link |
 | `lrc-job-nodes JOBID` | `job_nodes.sh` | load, swap and CPU clock of each node of a running job, suspects flagged |
-| `lrc-pend-check JOBID` | `pend_check.sh` | partitions that could start a pending job now |
+| `lrc-pend-check JOBID` | `pend_check.sh` | where a pending job could start; `--move` moves it |
 | `lrc-exclude add\|remove\|list\|recheck\|apply` | `exclude.sh` | the excluded-nodes registry: entries with reason, evidence and recheck date; `add` also updates your pending jobs |
 
 ## Where a job can start now
