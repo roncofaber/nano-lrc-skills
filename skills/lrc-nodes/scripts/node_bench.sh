@@ -6,7 +6,9 @@
 #                                                               hostlist or job:JOBID), for faults between nodes
 #        lrc-node-bench report [DIR]                            one line per benchmarked node, slowest first
 # SUSPECTS is a node, a comma list, a SLURM hostlist, or job:JOBID for the nodes that job ran on (GOOD is skipped).
-# DIR defaults to ./nodebench. submit prints one job ID per line; LRC_BENCH_DEADLINE (e.g. now+30minutes) is passed as
+# DIR defaults to ./nodebench. A node that is not in PARTITION is benched in its first partition you can use (sinfo),
+# with a note: compare it with a good node of that partition. A failed submission is reported for its node and the
+# others still go in; the exit status is then 1. submit prints one job ID per line; LRC_BENCH_DEADLINE (e.g. now+30minutes) is passed as
 # sbatch --deadline, so jobs that cannot start in time are removed.
 # Report lines: NODE PARTITION RANKS TIMESTEPS_PER_S PERCENT_OF_BEST [DEGRADED]. DEGRADED means more than 25% below
 # the best node of the same partition in DIR: add it to your excluded-nodes list. Account and QOS come from
@@ -28,33 +30,56 @@ node_list() {
     fi
     printf '%s\n' "$list"
 }
+failed=0
+submit_one() {  # PARTITION NODES OUTPUT [SBATCH OPTIONS...]: one benchmark job; report a failure and go on
+    local part=$1 nodes=$2 out=$3 line err
+    shift 3
+    if ! line=$(lrc_partition "$part" 2>&1); then
+        echo "$(basename "$0"): $nodes: not submitted: ${line#*: }" >&2; failed=1; return 0
+    fi
+    read -r _ account _ qos _ <<< "$line"
+    { err=$(sbatch --parsable ${LRC_BENCH_DEADLINE:+--deadline="$LRC_BENCH_DEADLINE"} -p "$part" -A "$account" -q "$qos" \
+            -w "$nodes" --chdir="$dir" --output="$out" "$@" --export="ALL,MODULE=${MODULE:-$LRC_LAMMPS_MODULE}" \
+            "$here/../assets/node_bench.sbatch" 2>&1 >&3); } 3>&1 && { [[ -z $err ]] || echo "$err" >&2; return 0; }
+    echo "$(basename "$0"): $nodes: sbatch failed: ${err##*$'\n'}" >&2
+    failed=1
+}
+node_partition() {  # NODE PARTITION: PARTITION if NODE is in it, else the node's first partition you can use
+    local in mine
+    in=$(sinfo -h -N -n "$1" -o %P 2>/dev/null | tr -d '*' | sort -u)
+    if [[ -z $in ]] || grep -qx -- "$2" <<< "$in"; then echo "$2"; return; fi
+    mine=$(lrc_partitions | awk '{print $1}')
+    in=$(grep -xF -f <(echo "$mine") <<< "$in" | head -n 1 || true)
+    echo "${in:-$2}"
+}
 case ${1:-} in
     pairs)
         (( $# >= 3 )) || { usage >&2; exit 2; }
         part=$2 dir=${4:-nodebench}
         mapfile -t nodes < <(lrc_hostnames "$(node_list "$3")")
         (( ${#nodes[@]} >= 3 )) || lrc_die "pairs needs at least three nodes to tell a bad node from its partner"
-        read -r _ account _ qos _ < <(lrc_partition "$part") || exit 2
+        lrc_partition "$part" >/dev/null || exit 2
         mkdir -p "$dir"
         for (( i = 0; i < ${#nodes[@]}; i++ )); do
             for (( j = i + 1; j < ${#nodes[@]}; j++ )); do
-                sbatch --parsable ${LRC_BENCH_DEADLINE:+--deadline="$LRC_BENCH_DEADLINE"} -p "$part" -A "$account" -q "$qos" -N 2 \
-                    -w "${nodes[i]},${nodes[j]}" --chdir="$dir" --output="nodebench-pair-%j.out" \
-                    --export="ALL,MODULE=${MODULE:-$LRC_LAMMPS_MODULE}" "$here/../assets/node_bench.sbatch"
+                submit_one "$part" "${nodes[i]},${nodes[j]}" "nodebench-pair-%j.out" -N 2
             done
-        done ;;
+        done
+        exit "$failed" ;;
     submit)
         (( $# >= 4 )) || { usage >&2; exit 2; }
         part=$2 good=$4 dir=${5:-nodebench}
         list=$(node_list "$3")
         suspects=$(lrc_hostnames "$list" | grep -vx -- "$good" || true)
         [[ -n $suspects ]] || lrc_die "no suspect nodes besides $good"
-        read -r _ account _ qos _ < <(lrc_partition "$part") || exit 2
+        lrc_partition "$part" >/dev/null || exit 2
         mkdir -p "$dir"
         for node in $suspects "$good"; do
-            sbatch --parsable ${LRC_BENCH_DEADLINE:+--deadline="$LRC_BENCH_DEADLINE"} -p "$part" -A "$account" -q "$qos" -w "$node" --chdir="$dir" --output="nodebench-%N-%j.out" \
-                --export="ALL,MODULE=${MODULE:-$LRC_LAMMPS_MODULE}" "$here/../assets/node_bench.sbatch"
-        done ;;
+            np=$(node_partition "$node" "$part")
+            [[ $np == "$part" ]] || echo "$(basename "$0"): $node is in $np, not $part: benched there" >&2
+            submit_one "$np" "$node" "nodebench-%N-%j.out"
+        done
+        exit "$failed" ;;
     report)
         dir=${2:-nodebench}
         grep -qs '^NODE\(BENCH\|PAIR\) .* [0-9]' "$dir"/nodebench-*.out ||
