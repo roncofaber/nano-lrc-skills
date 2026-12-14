@@ -461,6 +461,7 @@ case "$*" in
     *"%P %c"*) printf '%s\n' 'dirac1 24' 'etna* 24' 'etna_bigmem 32' 'etna_c40 40'; exit 0 ;;
     *"-o %G"*) [[ $part == etna_c40 ]] && echo gpu:V100:2 || echo '(null)'; exit 0 ;;
     *"-o %m"*) [[ $part == etna_bigmem ]] && echo 190000 || echo 95000; exit 0 ;;
+    *"-o %f"*) echo "${PC_FEAT:-(null)}"; exit 0 ;;
 esac
 case $part in
     dirac1) printf 'd1 down* x\nd2 drained x\nd3 alloc x\n' ;;
@@ -471,6 +472,7 @@ esac
 SH
 cat > "$pc/squeue" <<'SH'
 #!/bin/bash
+[[ "$*" == *--start* ]] && { echo "${PC_START:-N/A}"; exit 0; }
 case "$*" in
     *"-j 1_2"*) printf 'RUNNING|dirac1|2|2-00:00:00|None\nPENDING|dirac1|2|2-00:00:00|Resources\n' ;;
     *"-j 1"*) echo 'PENDING|dirac1|2|2-00:00:00|Resources' ;;
@@ -484,6 +486,7 @@ esac
 SH
 cat > "$pc/scontrol" <<'SH'
 #!/bin/bash
+[[ $1 == update ]] && { echo "$*" >> "${PC_UPD_LOG:-/dev/null}"; exit 0; }
 [[ $2 == job ]] && { echo "JobId=$3 ${PC_EXTRA:-} NumNodes=2-2 NumCPUs=${PC_CPUS:-48} Features=(null) Reservation=(null)"; exit 0; }
 case $3 in dirac1) echo 'MaxTime=UNLIMITED DefMemPerNode=256000' ;; etna_bigmem) echo 'MaxNodes=UNLIMITED MaxTime=3-00:00:00 MinNodes=0' ;; *) echo 'MaxTime=UNLIMITED' ;; esac
 SH
@@ -509,6 +512,15 @@ check "pend_check reads each QOS once" "$(wc -l < "$tmp/qos.log")" "1"
 check "pend_check says when no partition fits" "$(pcheck 2 | tail -n 1)" "no other partition can start it now"
 pcheck 3 >/dev/null 2>&1; check "pend_check refuses a running job" "$?" "2"
 pcheck 9 >/dev/null 2>&1; check "pend_check refuses an unknown job" "$?" "2"
+: > "$tmp/upd.log"
+check "pend_check --move -n plans a move to the first listed partition that fits, changing nothing" "$(PC_UPD_LOG="$tmp/upd.log" pcheck --move -n 1 etna_c40:etna_bigmem:etna | tail -n 1)|$(wc -l < "$tmp/upd.log")" \
+    "would move 1 from dirac1 to etna_bigmem (idle=3): scontrol update JobId=1 Partition=etna_bigmem Account=nano QOS=normal|0"
+check "pend_check --move needs a margin of idle nodes" "$(LRC_MOVE_MARGIN=1 pcheck --move -n 1 etna | tail -n 1)|$(LRC_MOVE_MARGIN=0 pcheck --move -n 1 etna | tail -n 1 | cut -c1-32)" \
+    "not moved: no listed partition can start it now|would move 1 from dirac1 to etna"
+check "pend_check --move moves and clears a constraint and core minimum the target lacks" "$(PC_UPD_LOG="$tmp/upd.log" PC_EXTRA="Features=lr6_cas MinCPUsNode=40" pcheck --move 1 etna_bigmem | tail -n 1)|$(cat "$tmp/upd.log")" \
+    "moved 1 from dirac1 to etna_bigmem (idle=3)|update JobId=1 Partition=etna_bigmem Account=nano QOS=normal Features= MinCPUsNode=1"
+check "pend_check --move waits for a job estimated to start soon" "$(PC_START=$(date -d '+10 min' +%Y-%m-%dT%H:%M:%S) pcheck --move -n 1 etna_bigmem | tail -n 1 | cut -c1-39)" "not moved: estimated to start on dirac1"
+check "pend_check --move never moves a dependency" "$(pcheck --move -n 5 etna_bigmem | tail -n 1)" "a move will not help: Dependency"
 
 # jobs.sh
 mkdir -p "$tmp/proj/a" "$tmp/projx"
