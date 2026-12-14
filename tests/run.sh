@@ -519,6 +519,8 @@ check "pend_check --move needs a margin of idle nodes" "$(LRC_MOVE_MARGIN=1 pche
     "not moved: no listed partition can start it now|would move 1 from dirac1 to etna"
 check "pend_check --move moves and clears a constraint and core minimum the target lacks" "$(PC_UPD_LOG="$tmp/upd.log" PC_EXTRA="Features=lr6_cas MinCPUsNode=40" pcheck --move 1 etna_bigmem | tail -n 1)|$(cat "$tmp/upd.log")" \
     "moved 1 from dirac1 to etna_bigmem (idle=3)|update JobId=1 Partition=etna_bigmem Account=nano QOS=normal Features= MinCPUsNode=1"
+check "pend_check --move -t raises the time limit only where the target allows it" "$(LRC_MOVE_MARGIN=0 pcheck --move -n -t 10-00:00:00 1 etna | tail -n 1 | grep -o 'TimeLimit=.*')|$(pcheck --move -n -t 10-00:00:00 1 etna_bigmem | tail -n 1 | grep -c TimeLimit)" \
+    "TimeLimit=10-00:00:00|0"
 check "pend_check --move waits for a job estimated to start soon" "$(PC_START=$(date -d '+10 min' +%Y-%m-%dT%H:%M:%S) pcheck --move -n 1 etna_bigmem | tail -n 1 | cut -c1-39)" "not moved: estimated to start on dirac1"
 check "pend_check --move never moves a job pinned to nodes" "$(PC_EXTRA=ReqNodeList=e1 pcheck --move -n 1 etna_bigmem | tail -n 1)" "not moved: pinned to e1"
 check "pend_check --move never moves a dependency" "$(pcheck --move -n 5 etna_bigmem | tail -n 1)" "a move will not help: Dependency"

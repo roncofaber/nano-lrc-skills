@@ -3,7 +3,7 @@
 # partition (lrc-partitions) with enough usable idle nodes, cores per node, memory per node, matching GPUs and
 # MaxTime for it. Read-only: it prints the scontrol command to move the job and never runs it.
 # usage: lrc-pend-check JOBID
-#        lrc-pend-check --move [-n] JOBID PART[:PART...]   move the job to the first listed partition that can start it
+#        lrc-pend-check --move [-n] [-t TIME] JOBID PART[:PART...]   move the job to the first listed partition that can start it
 # Output, one fact per line (short enough for a phone; mdwatch pend_check shows the first 20 lines):
 #   PART: idle=N alloc=N mixed=N unavailable=N (down=N drain=N) total=N pending_jobs=N
 #   job J: N nodes x C cpus, limit T, reason R
@@ -19,14 +19,18 @@
 # than LRC_MOVE_AFTER minutes away (default 30). A target needs LRC_MOVE_MARGIN idle usable nodes beyond the job's
 # (default 1) and must be uncharged; a job pinned to nodes (ReqNodeList, sbatch -w) is never moved; a constraint its nodes lack and a MinCPUsNode above its cores are cleared. It
 # prints "moved JOBID from OLD to NEW (idle=N)", with -n "would move ..." and no change, or why it did not move.
+# -t TIME (SLURM format, e.g. 10-00:00:00) also raises the time limit to TIME when the target's MaxTime and QOS MaxWall allow it.
 set -euo pipefail
 usage() { sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; }
 [[ ${1:-} == -h || ${1:-} == --help ]] && { usage; exit 0; }
 source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../../../lib/lrc.sh"
-move="" dry=""
+move="" dry="" move_time=""
 if [[ ${1:-} == --move ]]; then
     shift
-    [[ ${1:-} == -n ]] && { dry=1; shift; }
+    while [[ ${1:-} == -n || ${1:-} == -t ]]; do
+        if [[ $1 == -n ]]; then dry=1; shift
+        else [[ ${2:-} =~ ^[0-9][0-9:-]*$ ]] || { usage >&2; exit 2; }; move_time=$2; shift 2; fi
+    done
     (( $# == 2 )) && [[ $2 =~ ^[A-Za-z0-9_:-]+$ ]] || { usage >&2; exit 2; }
     move=${2//:/ }
     set -- "$1"
@@ -145,6 +149,12 @@ if [[ -n $move ]]; then
         upd=(scontrol update JobId="$job" Partition="$part" Account="$account" QOS="$qos")
         [[ -z $features ]] || sinfo -h -p "$part" -o %f | tr ',&|' '\n\n\n' | grep -qxF -- "$features" || upd+=(Features=)
         [[ $mincpus =~ ^[0-9]+$ ]] && (( mincpus > cores )) && upd+=(MinCPUsNode=1)
+        if [[ -n $move_time ]] && (( $(seconds "$move_time") > want )); then
+            maxtime=$(scontrol show partition "$part" | grep -o 'MaxTime=[^ ]*' | cut -d= -f2)
+            IFS='|' read -r wall _ <<< "${qos_limits[$qos]}"
+            (( $(seconds "$move_time") <= $(seconds "$maxtime") )) && { [[ -z $wall ]] || (( $(seconds "$move_time") <= $(seconds "$wall") )); } \
+                && upd+=(TimeLimit="$move_time")
+        fi
         if [[ -n $dry ]]; then echo "would move $job from $parts to $part (idle=$idle): ${upd[*]}"; exit 0; fi
         "${upd[@]}" || lrc_die "move of $job to $part failed" 1
         echo "moved $job from $parts to $part (idle=$idle)"
