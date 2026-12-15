@@ -10,7 +10,7 @@
 # Submit with lrc-node-bench submit PARTITION SUSPECT GOOD, or by hand, one job per node (A/B):
 #   sbatch -p PART -A ACCOUNT --export=ALL,MODULE=MOD -w SUSPECT node_bench.sbatch
 #   sbatch -p PART -A ACCOUNT --export=ALL,MODULE=MOD -w GOOD node_bench.sbatch
-# Prints "NODEBENCH node partition ranks timesteps/s". A node more than LRC_BENCH_DEGRADED_PCT (default 25) percent below the good node is degraded.
+# Prints "NODEBENCH node partition ranks timesteps/s" ("failed" for the rate when mpirun fails). A node more than LRC_BENCH_DEGRADED_PCT (default 25) percent below the good node is degraded.
 # Reference rates (2026-10): etna 24 ranks ~10000 timesteps/s, etna_bigmem 32 ranks ~12700.
 
 set -euo pipefail
@@ -35,8 +35,10 @@ run 50000
 EOF
 ranks=$(( SLURM_CPUS_ON_NODE * SLURM_NNODES ))
 export OMP_NUM_THREADS=1
-mpirun --bind-to core --map-by core -np "$ranks" "$LMP_EXEC" -in in.lj -log bench.log -screen none
-rate=$(awk '/^Performance:/ {for (i = 1; i <= NF; i++) if ($i == "timesteps/s,") print $(i - 1)}' bench.log)
+rate=failed
+if mpirun --bind-to core --map-by core -np "$ranks" "$LMP_EXEC" -in in.lj -log bench.log -screen none; then
+    rate=$(awk '/^Performance:/ {for (i = 1; i <= NF; i++) if ($i == "timesteps/s,") print $(i - 1)}' bench.log)
+fi
 if (( SLURM_NNODES > 1 )); then
     echo "NODEPAIR $(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd,) $SLURM_JOB_PARTITION $ranks $rate"
 else
