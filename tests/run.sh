@@ -341,12 +341,12 @@ check "personal list adds to the group list" "$(EXCLUDE_NODES_FILE="$tmp/excl_co
 cat > "$fake/squeue" <<'SH'
 #!/bin/bash
 [[ "$*" == *" -j "* ]] && { [[ -n ${FAKE_PENDING:-} ]] && echo PENDING; exit 0; }
-printf '%s\n' 501 502 502
+printf '%s\n' 501 502 502 503
 SH
 cat > "$fake/scontrol" <<'SH'
 #!/bin/bash
 case "$1 $2" in
-    "show job") [[ ${@: -1} == 501 ]] && echo "JobId=501 ExcNodeList=${FAKE_EXC501:-n1.lr6} Partition=lr6" || echo "JobId=502 ExcNodeList=(null)" ;;
+    "show job") case ${@: -1} in 501) echo "JobId=501 ExcNodeList=${FAKE_EXC501:-n1.lr6} Partition=lr6" ;; 503) echo "JobId=503 ReqNodeList=n7.lr6 ExcNodeList=(null)" ;; *) echo "JobId=502 ExcNodeList=(null)" ;; esac ;;
     "show hostnames") echo "n7.lr6"; echo "n8.lr6" ;;
     update*) printf '%s\n' "$*" >> "$FAKE_LOG" ;;
 esac
@@ -365,7 +365,7 @@ chmod +x "$fake/squeue" "$fake/scontrol" "$fake/sinfo.nodes"
 printf '# group list\nn3.etna0  # someone 2026-10, failed jobs\n' > "$tmp/shared"
 exc() { PATH="$fake:$PATH" LRC_EXCLUDE_NODES_FILE="$tmp/shared" LRC_PERSONAL_EXCLUDE_FILE="$tmp/mine2" LRC_STATE_DIR="$tmp/xstate" \
     FAKE_LOG="$tmp/scontrol.log" bash "$repo/skills/lrc-nodes/scripts/exclude.sh" "$@"; }
-check "add updates each pending job once" "$(exc add -m "slow in bench" -e "job:28643241" 'n0[7-8].lr6')" "$(printf 'updated 501\nupdated 502')"
+check "add updates each pending job once, never one pinned to nodes" "$(exc add -m "slow in bench" -e "job:28643241" 'n0[7-8].lr6')" "$(printf 'updated 501\nupdated 502')"
 check "add merges with the job's exclusion" "$(cat "$tmp/scontrol.log")" "$(printf 'update JobId=501 ExcNodeList=n1.lr6,n7.lr6,n8.lr6\nupdate JobId=502 ExcNodeList=n7.lr6,n8.lr6')"
 check "entry records partition, dates, reason and evidence" "$(grep '^n7.lr6 ' "$tmp/mine2" | sed 's/  #.*recheck=[0-9-]*//')" 'n7.lr6 reason="slow in bench" evidence="job:28643241"'
 grep -q "recheck=$(date -d '+30 days' +%F)" "$tmp/mine2"; check "recheck date defaults to 30 days" "$?" "0"
