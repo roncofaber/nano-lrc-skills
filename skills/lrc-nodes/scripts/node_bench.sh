@@ -17,7 +17,9 @@
 # A two-node run of the small benchmark is dominated by communication, so a bad link or adapter slows every pair it
 # is in. The report then adds "pairs: NODE PAIRS MEDIAN_TIMESTEPS_PER_S PERCENT_OF_BEST [SLOW_PAIRS]" lines, where
 # SLOW_PAIRS marks a node whose median pair runs more than LRC_BENCH_SLOW_PAIRS_PCT (default 15) percent below the
-# best node's: exclude that node, release the others. In a multi-node MPI job the slowest node gates every rank, so a
+# best node's: exclude that node, release the others. A pair whose run failed (e.g. an ORTE launch failure) counts
+# against both nodes: FAILED_PAIRS marks a node in at least LRC_BENCH_FAILED_PAIRS (default 2) failed pairs, and
+# "failed=N" follows its line. In a multi-node MPI job the slowest node gates every rank, so a
 # node 15% slow costs the whole job 15%.
 set -euo pipefail
 usage() { sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; }
@@ -86,9 +88,11 @@ case ${1:-} in
         dir=${2:-nodebench}
         grep -qs '^NODE\(BENCH\|PAIR\) .* [0-9]' "$dir"/nodebench-*.out ||
             lrc_die "no benchmark results in $dir yet (jobs pending, running or failed: see its nodebench-*.out)" 1
-        degraded=${LRC_BENCH_DEGRADED_PCT:-25} slow_pairs=${LRC_BENCH_SLOW_PAIRS_PCT:-15}
-        [[ $degraded =~ ^[0-9]+$ && $slow_pairs =~ ^[0-9]+$ ]] || lrc_die "LRC_BENCH_DEGRADED_PCT and LRC_BENCH_SLOW_PAIRS_PCT must be whole percents" 2
-        cat "$dir"/nodebench-*.out | awk -v cut=$((100 - degraded)) '$1 == "NODEBENCH" && $5 != "" {
+        degraded=${LRC_BENCH_DEGRADED_PCT:-25} slow_pairs=${LRC_BENCH_SLOW_PAIRS_PCT:-15} failed_pairs=${LRC_BENCH_FAILED_PAIRS:-2}
+        [[ $degraded =~ ^[0-9]+$ && $slow_pairs =~ ^[0-9]+$ && $failed_pairs =~ ^[0-9]+$ ]] ||
+            lrc_die "LRC_BENCH_DEGRADED_PCT, LRC_BENCH_SLOW_PAIRS_PCT and LRC_BENCH_FAILED_PAIRS must be whole numbers" 2
+        cat "$dir"/nodebench-*.out | awk -v cut=$((100 - degraded)) '$1 == "NODEBENCH" && $5 == "failed" { print $2, $3, $4, "failed"; next }
+            $1 == "NODEBENCH" && $5 != "" {
                 node[NR] = $2; part[NR] = $3; ranks[NR] = $4; rate[NR] = $5
                 if ($5 > best[$3]) best[$3] = $5
             }
@@ -98,7 +102,10 @@ case ${1:-} in
                     printf "%s %s %s %s %.0f%s\n", node[i], part[i], ranks[i], rate[i], pct, (pct < cut ? " DEGRADED" : "")
                 }
             }' | sort -k5,5n
-        cat "$dir"/nodebench-*.out | awk -v cut=$((100 - slow_pairs)) '$1 == "NODEPAIR" && $5 != "" {
+        cat "$dir"/nodebench-*.out | awk -v cut=$((100 - slow_pairs)) -v fcut="$failed_pairs" '$1 == "NODEPAIR" && $5 == "failed" {
+                n = split($2, p, ","); for (i = 1; i <= n; i++) { fail[p[i]]++; part[p[i]] = $3 }; next
+            }
+            $1 == "NODEPAIR" && $5 != "" {
                 n = split($2, p, ",")
                 for (i = 1; i <= n; i++) { k = ++cnt[p[i]]; r[p[i], k] = $5; part[p[i]] = $3 }
             }
@@ -112,8 +119,10 @@ case ${1:-} in
                 }
                 for (x in cnt) {
                     pct = 100 * med[x] / best[part[x]]
-                    printf "pairs: %s %d %.1f %.0f%s\n", x, cnt[x], med[x], pct, (pct < cut ? " SLOW_PAIRS" : "")
+                    printf "pairs: %s %d %.1f %.0f%s%s%s\n", x, cnt[x], med[x], pct, (pct < cut ? " SLOW_PAIRS" : ""),
+                        (fail[x] >= fcut && fcut > 0 ? " FAILED_PAIRS" : ""), (fail[x] ? " failed=" fail[x] : "")
                 }
+                for (x in fail) if (!(x in cnt)) printf "pairs: %s 0 - 0 FAILED_PAIRS failed=%d\n", x, fail[x]
             }' | sort -k5,5n ;;
     *) usage >&2; exit 2 ;;
 esac

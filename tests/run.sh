@@ -561,6 +561,10 @@ pb="$tmp/pb" && mkdir -p "$pb"
 printf 'NODEPAIR a,b etna 48 9000\nNODEPAIR a,c etna 48 9200\nNODEPAIR b,c etna 48 9100\nNODEPAIR a,d etna 48 900\nNODEPAIR b,d etna 48 950\nNODEPAIR c,d etna 48 1000\n' > "$pb/nodebench-pair-1.out"
 printf 'NODEPAIR a,b etna 48 10000\nNODEPAIR a,c etna 48 10100\nNODEPAIR b,c etna 48 9900\nNODEPAIR a,e etna 48 8000\nNODEPAIR b,e etna 48 8100\nNODEPAIR c,e etna 48 7900\n' > "$tmp/pb2.out"
 mkdir -p "$tmp/pb2" && mv "$tmp/pb2.out" "$tmp/pb2/nodebench-pair-1.out"
+printf 'NODEPAIR a,b etna 48 9000\nNODEPAIR a,c etna 48 9100\nNODEPAIR b,c etna 48 9050\nNODEPAIR a,f etna 48 failed\nNODEPAIR b,f etna 48 failed\nNODEPAIR c,f etna 48 8900\n' > "$tmp/pb3.out"
+mkdir -p "$tmp/pb3" && mv "$tmp/pb3.out" "$tmp/pb3/nodebench-pair-1.out"
+check "node_bench pairs report flags a node in two failed pairs" "$(bash "$repo/skills/lrc-nodes/scripts/node_bench.sh" report "$tmp/pb3" | grep -E '^pairs: (f|a) ')" \
+    "$(printf 'pairs: f 1 8900.0 98 FAILED_PAIRS failed=2\npairs: a 2 9050.0 100 failed=1')"
 check "node_bench pairs report flags a node 20% slow, and LRC_BENCH_SLOW_PAIRS_PCT moves the cut" "$(bash "$repo/skills/lrc-nodes/scripts/node_bench.sh" report "$tmp/pb2" | head -n 1)|$(LRC_BENCH_SLOW_PAIRS_PCT=25 bash "$repo/skills/lrc-nodes/scripts/node_bench.sh" report "$tmp/pb2" | head -n 1)" \
     "pairs: e 3 8000.0 80 SLOW_PAIRS|pairs: e 3 8000.0 80"
 check "node_bench pairs report singles out the node every slow pair shares" "$(bash "$repo/skills/lrc-nodes/scripts/node_bench.sh" report "$pb")" "$(printf 'pairs: d 3 950.0 10 SLOW_PAIRS\npairs: a 3 9000.0 99\npairs: b 3 9000.0 99\npairs: c 3 9100.0 100')"
