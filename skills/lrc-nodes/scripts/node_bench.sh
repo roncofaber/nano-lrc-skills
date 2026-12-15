@@ -10,13 +10,15 @@
 # with a note: compare it with a good node of that partition. A failed submission is reported for its node and the
 # others still go in; the exit status is then 1. submit prints one job ID per line; LRC_BENCH_DEADLINE (e.g. now+30minutes) is passed as
 # sbatch --deadline, so jobs that cannot start in time are removed.
-# Report lines: NODE PARTITION RANKS TIMESTEPS_PER_S PERCENT_OF_BEST [DEGRADED]. DEGRADED means more than 25% below
+# Report lines: NODE PARTITION RANKS TIMESTEPS_PER_S PERCENT_OF_BEST [DEGRADED]. DEGRADED means more than
+# LRC_BENCH_DEGRADED_PCT (default 25) percent below
 # the best node of the same partition in DIR: add it to your excluded-nodes list. Account and QOS come from
 # lrc-partitions, the LAMMPS module from MODULE or LRC_LAMMPS_MODULE (etc/site.conf).
 # A two-node run of the small benchmark is dominated by communication, so a bad link or adapter slows every pair it
 # is in. The report then adds "pairs: NODE PAIRS MEDIAN_TIMESTEPS_PER_S PERCENT_OF_BEST [SLOW_PAIRS]" lines, where
-# SLOW_PAIRS marks a node whose median pair runs more than 25% below the best node's: exclude that node, release the
-# others.
+# SLOW_PAIRS marks a node whose median pair runs more than LRC_BENCH_SLOW_PAIRS_PCT (default 15) percent below the
+# best node's: exclude that node, release the others. In a multi-node MPI job the slowest node gates every rank, so a
+# node 15% slow costs the whole job 15%.
 set -euo pipefail
 usage() { sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; }
 [[ ${1:-} == -h || ${1:-} == --help ]] && { usage; exit 0; }
@@ -84,17 +86,19 @@ case ${1:-} in
         dir=${2:-nodebench}
         grep -qs '^NODE\(BENCH\|PAIR\) .* [0-9]' "$dir"/nodebench-*.out ||
             lrc_die "no benchmark results in $dir yet (jobs pending, running or failed: see its nodebench-*.out)" 1
-        cat "$dir"/nodebench-*.out | awk '$1 == "NODEBENCH" && $5 != "" {
+        degraded=${LRC_BENCH_DEGRADED_PCT:-25} slow_pairs=${LRC_BENCH_SLOW_PAIRS_PCT:-15}
+        [[ $degraded =~ ^[0-9]+$ && $slow_pairs =~ ^[0-9]+$ ]] || lrc_die "LRC_BENCH_DEGRADED_PCT and LRC_BENCH_SLOW_PAIRS_PCT must be whole percents" 2
+        cat "$dir"/nodebench-*.out | awk -v cut=$((100 - degraded)) '$1 == "NODEBENCH" && $5 != "" {
                 node[NR] = $2; part[NR] = $3; ranks[NR] = $4; rate[NR] = $5
                 if ($5 > best[$3]) best[$3] = $5
             }
             END {
                 for (i in node) {
                     pct = 100 * rate[i] / best[part[i]]
-                    printf "%s %s %s %s %.0f%s\n", node[i], part[i], ranks[i], rate[i], pct, (pct < 75 ? " DEGRADED" : "")
+                    printf "%s %s %s %s %.0f%s\n", node[i], part[i], ranks[i], rate[i], pct, (pct < cut ? " DEGRADED" : "")
                 }
             }' | sort -k5,5n
-        cat "$dir"/nodebench-*.out | awk '$1 == "NODEPAIR" && $5 != "" {
+        cat "$dir"/nodebench-*.out | awk -v cut=$((100 - slow_pairs)) '$1 == "NODEPAIR" && $5 != "" {
                 n = split($2, p, ",")
                 for (i = 1; i <= n; i++) { k = ++cnt[p[i]]; r[p[i], k] = $5; part[p[i]] = $3 }
             }
@@ -108,7 +112,7 @@ case ${1:-} in
                 }
                 for (x in cnt) {
                     pct = 100 * med[x] / best[part[x]]
-                    printf "pairs: %s %d %.1f %.0f%s\n", x, cnt[x], med[x], pct, (pct < 75 ? " SLOW_PAIRS" : "")
+                    printf "pairs: %s %d %.1f %.0f%s\n", x, cnt[x], med[x], pct, (pct < cut ? " SLOW_PAIRS" : "")
                 }
             }' | sort -k5,5n ;;
     *) usage >&2; exit 2 ;;
