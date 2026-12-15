@@ -1,6 +1,7 @@
 #!/bin/bash
 # Provenance of a LAMMPS module: loads it and prints the resolved executable and its sha256, for run records and
-# CoMoDInO authorizations. Refuses the broken pre-update3 and lammps/old builds.
+# CoMoDInO authorizations. Refuses the broken pre-update3 and lammps/old builds. For a per-CPU-level module (an
+# lmp-target next to lmp) it reports the binary chosen for the node it runs on.
 # usage: lrc-lammps-engine [MODULE]   (default LRC_LAMMPS_MODULE, etc/site.conf)
 # Output: module=MODULE executable=PATH sha256=HASH
 set -euo pipefail
@@ -14,4 +15,5 @@ esac
 type -t module >/dev/null || source /etc/profile.d/modules.sh
 module load "$module"
 exe=$(readlink -f "${LMP_EXEC:?$module did not set LMP_EXEC}")
+[[ -x $(dirname "$exe")/lmp-target ]] && exe=$(readlink -f "$("$(dirname "$exe")/lmp-target")")
 echo "module=$module executable=$exe sha256=$(sha256sum "$exe" | cut -d' ' -f1)"

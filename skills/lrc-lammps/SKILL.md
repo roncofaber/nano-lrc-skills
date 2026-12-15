@@ -12,13 +12,13 @@ compatibility: Requires a Lawrencium (LBL LRC) account in the nano group; SLURM,
 | Module | Build |
 |---|---|
 | `lammps/20250722u6-gcc` | GCC, OpenMPI; the default, used by existing campaigns |
-| `lammps/20250722u6-avx2` | GCC, OpenMPI, full package set |
+| `lammps/20250722u6` | GCC, OpenMPI, u6-gcc package set built per CPU level (x86-64-v3, AVX2+FMA); `lmp` runs the best level the node supports. AVX-512 builds gained under 2%, so none is installed |
 | `lammps/20250722u6-intel25` | oneAPI 2025.2.1, Intel MPI, MKL FFT; about 6% faster at 24 ranks |
 | `lammps/20250722u6-gpu` | CUDA sm_50/70/75/80/86 (not es2 H100/H200) |
 
 - Always load an explicit version: a bare `module load lammps` finds no default and fails. Never use `lammps/old/*` or the pre-update3 `lammps/20250722-gcc`, `-gpu`, `-intel`, which crash in `minimize` when `fix shake` uses `output_every=0`.
 - Keep one engine per campaign so runs stay comparable.
-- The module sets `LMP_EXEC` once you `module load` it in your own shell or job script; use it (`lrc-lammps-engine` loads it only in its own process). `-intel25` and `-avx2` point it through a symlink, so record the resolved path: `lrc-lammps-engine MODULE` (`scripts/engine_info.sh`) prints the module, resolved executable and sha256, and refuses the broken builds.
+- The module sets `LMP_EXEC` once you `module load` it in your own shell or job script; use it (`lrc-lammps-engine` loads it only in its own process). Some modules point it through a symlink or a per-node wrapper, so record the resolved path: `lrc-lammps-engine MODULE` (`scripts/engine_info.sh`) prints the module, resolved executable and sha256, and refuses the broken builds; for `lammps/20250722u6` run it inside the job, since the binary is chosen per node.
 
 ## Launch
 
