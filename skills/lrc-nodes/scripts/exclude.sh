@@ -8,6 +8,7 @@
 #        lrc-exclude list [--tsv] [-d]            entries of both lists with age and status; -d only due ones; --tsv: no
 #                                                 header, tab-separated NODE LAYER PARTITION RECHECK STATUS REASON
 #        lrc-exclude apply                        merge every excluded node into your pending jobs' ExcNodeList
+#                                                 (jobs pinned to nodes with sbatch -w are left alone)
 #        lrc-exclude recheck [-x] [-q] [NODE...]  plan (or with -x submit) benches of due entries or the given nodes;
 #                                                 -q queues them on busy nodes too (see below)
 #        lrc-exclude housekeep                    collect finished rechecks, then submit due ones (for the timer)
@@ -97,10 +98,12 @@ shared_ok() {
     [[ ${LRC_EDIT_SHARED:-} == 1 ]] || lrc_die "the shared list changes every member's jobs: get the user's OK, then set LRC_EDIT_SHARED=1"
 }
 
-apply_pending() {   # merge NODES (newline-separated) into the ExcNodeList of your pending jobs
-    local nodes=$1 job current cur merged
+apply_pending() {   # merge NODES (newline-separated) into the ExcNodeList of your pending jobs not pinned to nodes
+    local nodes=$1 job info current cur merged
     for job in $(squeue --me -h -t PD -o %F | sort -u); do
-        current=$(scontrol show job -o "$job" | tr ' ' '\n' | sed -n 's/^ExcNodeList=//p' | head -n 1)
+        info=$(scontrol show job -o "$job" | tr ' ' '\n')
+        [[ $(sed -n 's/^ReqNodeList=//p' <<< "$info" | head -n 1) =~ ^(|\(null\))$ ]] || continue
+        current=$(sed -n 's/^ExcNodeList=//p' <<< "$info" | head -n 1)
         cur=""
         [[ -n $current && $current != "(null)" ]] && cur=$(lrc_hostnames "$current")
         merged=$(printf '%s\n%s\n' "$cur" "$nodes" | awk 'NF && !seen[$0]++' | paste -sd,)
