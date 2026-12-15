@@ -10,7 +10,7 @@
 # Submit with lrc-node-bench submit PARTITION SUSPECT GOOD, or by hand, one job per node (A/B):
 #   sbatch -p PART -A ACCOUNT --export=ALL,MODULE=MOD -w SUSPECT node_bench.sbatch
 #   sbatch -p PART -A ACCOUNT --export=ALL,MODULE=MOD -w GOOD node_bench.sbatch
-# Prints "NODEBENCH node partition ranks timesteps/s". A node more than about 25% below the good node is degraded.
+# Prints "NODEBENCH node partition ranks timesteps/s". A node more than LRC_BENCH_DEGRADED_PCT (default 25) percent below the good node is degraded.
 # Reference rates (2026-10): etna 24 ranks ~10000 timesteps/s, etna_bigmem 32 ranks ~12700.
 
 set -euo pipefail
