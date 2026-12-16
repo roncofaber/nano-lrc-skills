@@ -134,13 +134,18 @@ case ${1:-} in
         ((clear)) || exit 0
         command -v mdwatch > /dev/null || lrc_die "--clear needs mdwatch on PATH" 1
         where=$(readlink -f "$dir")
-        mdwatch nodes --json | python3 -c 'import json, sys; print("\n".join(s["node"] for s in json.load(sys.stdin)["suspects"]))' |
-            while read -r node; do
-                lines=$(awk -v n="$node" '($1 == "pairs:" ? $2 : $1) == n' <<< "$out")
-                [[ -n $lines ]] || continue
-                grep -q 'DEGRADED\|SLOW_PAIRS\|FAILED_PAIRS\|failed' <<< "$lines" && continue
-                pct=$(awk '{print ($1 == "pairs:" ? $5 "% of best in pairs" : $5 "% of best")}' <<< "$lines" | paste -sd, -)
-                mdwatch nodes clear "$node" --by bench -m "lrc-node-bench $where: $pct" && echo "cleared in mdwatch: $node ($pct)"
-            done ;;
+        suspects=$(mdwatch nodes --json | python3 -c 'import json, sys; print("\n".join(s["node"] for s in json.load(sys.stdin)["suspects"]))')
+        cleared=0 benched=0
+        while read -r node; do
+            [[ -n $node ]] || continue
+            lines=$(awk -v n="$node" '($1 == "pairs:" ? $2 : $1) == n' <<< "$out")
+            [[ -n $lines ]] || continue
+            benched=$((benched + 1))
+            grep -q 'DEGRADED\|SLOW_PAIRS\|FAILED_PAIRS\|failed' <<< "$lines" && continue
+            pct=$(awk '{print ($1 == "pairs:" ? $5 "% of best in pairs" : $5 "% of best")}' <<< "$lines" | paste -sd, -)
+            mdwatch nodes clear "$node" --by bench -m "lrc-node-bench $where: $pct" && echo "cleared in mdwatch: $node ($pct)" &&
+                cleared=$((cleared + 1))
+        done <<< "$suspects"
+        echo "mdwatch: cleared $cleared of $benched benched suspects ($(grep -c . <<< "$suspects") suspects in all)" ;;
     *) usage >&2; exit 2 ;;
 esac
