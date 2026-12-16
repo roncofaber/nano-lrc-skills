@@ -39,7 +39,7 @@ A job cannot wait on several partitions instead: `sbatch -p etna,etna_c40` is re
 ## Slow or failing nodes
 
 - When a running job is slow (mdwatch `SLOW`), `lrc-job-nodes JOBID` flags nodes that swap, run slow clocks or have InfiniBand faults; if none, run `lrc-node-bench pairs PART job:JOBID`.
-- A node can pass SLURM checks and still run MD 1.5-2x slower. Benchmark it against a known-good node of the same partition with `lrc-node-bench submit PARTITION SUSPECTS GOOD`, then `lrc-node-bench report`: a node marked `DEGRADED` goes in your excluded-nodes list.
+- A node can pass SLURM checks and still run MD 1.5-2x slower. Benchmark it against a known-good node of the same partition with `lrc-node-bench submit PARTITION SUSPECTS GOOD`, then `lrc-node-bench report`: exclude a `DEGRADED` node; `--clear` clears passing mdwatch suspects.
 - Users cannot ssh to compute nodes (use `srun --jobid=J --overlap`). `scontrol show node n0047.etna0` shows `ThreadsPerCore=1` when SMT is off.
 ## Excluded nodes
 

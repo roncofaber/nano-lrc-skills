@@ -4,7 +4,7 @@
 # usage: lrc-node-bench submit PARTITION SUSPECTS GOOD [DIR]   one job per suspect plus one for GOOD, outputs in DIR
 #        lrc-node-bench pairs PARTITION NODES [DIR]              one two-node job per pair of NODES (a list,
 #                                                               hostlist or job:JOBID), for faults between nodes
-#        lrc-node-bench report [DIR]                            one line per benchmarked node, slowest first
+#        lrc-node-bench report [DIR] [--clear]                  one line per benchmarked node, slowest first
 # SUSPECTS is a node, a comma list, a SLURM hostlist, or job:JOBID for the nodes that job ran on (GOOD is skipped).
 # DIR defaults to ./nodebench. A node that is not in PARTITION is benched in its first partition you can use (sinfo),
 # with a note: compare it with a good node of that partition. A failed submission is reported for its node and the
@@ -19,7 +19,8 @@
 # SLOW_PAIRS marks a node whose median pair runs more than LRC_BENCH_SLOW_PAIRS_PCT (default 15) percent below the
 # best node's: exclude that node, release the others. A pair whose run failed (e.g. an ORTE launch failure) counts
 # against both nodes: FAILED_PAIRS marks a node in at least LRC_BENCH_FAILED_PAIRS (default 2) failed pairs, and
-# "failed=N" follows its line. In a multi-node MPI job the slowest node gates every rank, so a
+# "failed=N" follows its line. --clear then clears, in mdwatch (`mdwatch nodes clear --by bench`), every mdwatch suspect
+# benched in DIR whose lines carry no flag, with DIR and its percent of best as the reason. In a multi-node MPI job the slowest node gates every rank, so a
 # node 15% slow costs the whole job 15%.
 set -euo pipefail
 usage() { sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; }
@@ -85,12 +86,16 @@ case ${1:-} in
         done
         exit "$failed" ;;
     report)
-        dir=${2:-nodebench}
+        shift
+        clear=0 args=()
+        for a in "$@"; do [[ $a == --clear ]] && clear=1 || args+=("$a"); done
+        dir=${args[0]:-nodebench}
         grep -qs '^NODE\(BENCH\|PAIR\) .* [0-9]' "$dir"/nodebench-*.out ||
             lrc_die "no benchmark results in $dir yet (jobs pending, running or failed: see its nodebench-*.out)" 1
         degraded=${LRC_BENCH_DEGRADED_PCT:-25} slow_pairs=${LRC_BENCH_SLOW_PAIRS_PCT:-15} failed_pairs=${LRC_BENCH_FAILED_PAIRS:-2}
         [[ $degraded =~ ^[0-9]+$ && $slow_pairs =~ ^[0-9]+$ && $failed_pairs =~ ^[0-9]+$ ]] ||
             lrc_die "LRC_BENCH_DEGRADED_PCT, LRC_BENCH_SLOW_PAIRS_PCT and LRC_BENCH_FAILED_PAIRS must be whole numbers" 2
+        out=$({
         cat "$dir"/nodebench-*.out | awk -v cut=$((100 - degraded)) '$1 == "NODEBENCH" && $5 == "failed" { print $2, $3, $4, "failed"; next }
             $1 == "NODEBENCH" && $5 != "" {
                 node[NR] = $2; part[NR] = $3; ranks[NR] = $4; rate[NR] = $5
@@ -123,6 +128,19 @@ case ${1:-} in
                         (fail[x] >= fcut && fcut > 0 ? " FAILED_PAIRS" : ""), (fail[x] ? " failed=" fail[x] : "")
                 }
                 for (x in fail) if (!(x in cnt)) printf "pairs: %s 0 - 0 FAILED_PAIRS failed=%d\n", x, fail[x]
-            }' | sort -k5,5n ;;
+            }' | sort -k5,5n
+        })
+        printf '%s\n' "$out"
+        ((clear)) || exit 0
+        command -v mdwatch > /dev/null || lrc_die "--clear needs mdwatch on PATH" 1
+        where=$(readlink -f "$dir")
+        mdwatch nodes --json | python3 -c 'import json, sys; print("\n".join(s["node"] for s in json.load(sys.stdin)["suspects"]))' |
+            while read -r node; do
+                lines=$(awk -v n="$node" '($1 == "pairs:" ? $2 : $1) == n' <<< "$out")
+                [[ -n $lines ]] || continue
+                grep -q 'DEGRADED\|SLOW_PAIRS\|FAILED_PAIRS\|failed' <<< "$lines" && continue
+                pct=$(awk '{print ($1 == "pairs:" ? $5 "% of best in pairs" : $5 "% of best")}' <<< "$lines" | paste -sd, -)
+                mdwatch nodes clear "$node" --by bench -m "lrc-node-bench $where: $pct" && echo "cleared in mdwatch: $node ($pct)"
+            done ;;
     *) usage >&2; exit 2 ;;
 esac
