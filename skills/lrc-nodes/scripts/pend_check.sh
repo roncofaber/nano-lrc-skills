@@ -20,6 +20,11 @@
 # (default 1) and must be uncharged; a job pinned to nodes (ReqNodeList, sbatch -w) is never moved; a constraint its nodes lack and a MinCPUsNode above its cores are cleared. It
 # prints "moved JOBID from OLD to NEW (idle=N)", with -n "would move ..." and no change, or why it did not move.
 # -t TIME (SLURM format, e.g. 10-00:00:00) also raises the time limit to TIME when the target's MaxTime and QOS MaxWall allow it.
+# When the job's own partition has enough idle nodes but a reservation starting before the job could end covers too
+# many of them (e.g. a maintenance window), it prints "reservation R at T blocks this job: it would start now with
+# --time <= X" and the scontrol command, with X LRC_RES_MARGIN minutes (default 15) before the reservation. --move
+# applies it, before trying other partitions, to a job whose comment holds shrink=ok (self-stopping segments) when X is
+# at least LRC_SHRINK_MIN minutes (default 60): "shortened JOBID to X (reservation R at T)".
 set -euo pipefail
 usage() { sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; }
 [[ ${1:-} == -h || ${1:-} == --help ]] && { usage; exit 0; }
@@ -96,6 +101,42 @@ case $reason in
     *) echo "a move will not help: $reason"; exit 0 ;;
 esac
 [[ -z $reservation ]] || { echo "reserved: $reservation"; exit 0; }
+
+# Future reservations that leave too few idle nodes outside them for the job's whole time limit.
+blocked_by() {
+    local part=$1 now idle_nodes res_lines line name start_s nodes_r free earliest="" ename=""
+    now=$(date +%s)
+    idle_nodes=$(sinfo -h -p "$part" -t idle -o %N | xargs -r -n 1 scontrol show hostnames 2>/dev/null | sort -u)
+    (( $(grep -c . <<< "$idle_nodes") >= nodes )) || return 1
+    res_lines=$(scontrol show res -o 2>/dev/null) || return 1
+    free=$idle_nodes
+    while read -r line; do
+        [[ -n $line ]] || continue
+        name=$(grep -o 'ReservationName=[^ ]*' <<< "$line" | cut -d= -f2)
+        start_s=$(date -d "$(grep -o 'StartTime=[^ ]*' <<< "$line" | cut -d= -f2)" +%s 2>/dev/null) || continue
+        (( start_s > now && start_s < now + want )) || continue
+        nodes_r=$(scontrol show hostnames "$(grep -o ' Nodes=[^ ]*' <<< "$line" | cut -d= -f2)" 2>/dev/null | sort -u)
+        [[ -n $(comm -12 <(echo "$free") <(echo "$nodes_r")) ]] || continue
+        free=$(comm -23 <(echo "$free") <(echo "$nodes_r"))
+        if [[ -z $earliest ]] || (( start_s < earliest )); then earliest=$start_s ename=$name; fi
+    done <<< "$res_lines"
+    [[ -n $earliest ]] && (( $(grep -c . <<< "$free") < nodes )) || return 1
+    res_name=$ename res_start=$(date -d "@$earliest" +%Y-%m-%dT%H:%M)
+    res_minutes=$(( (earliest - now) / 60 - ${LRC_RES_MARGIN:-15} ))
+    res_time=$(printf '%d-%02d:%02d:00' $((res_minutes / 1440)) $((res_minutes % 1440 / 60)) $((res_minutes % 60)))
+}
+for part in ${parts//,/ }; do
+    blocked_by "$part" || continue
+    echo "reservation $res_name at $res_start blocks this job: it would start now with --time <= $res_time" \
+        "(scontrol update JobId=$job TimeLimit=$res_time)"
+    if [[ -n $move ]] && [[ $(field Comment) =~ (^|[:,])shrink=ok(,|$) ]] && (( res_minutes >= ${LRC_SHRINK_MIN:-60} )); then
+        if [[ -n $dry ]]; then echo "would shorten $job to $res_time (reservation $res_name at $res_start)"; exit 0; fi
+        scontrol update JobId="$job" TimeLimit="$res_time" || lrc_die "shortening $job failed" 1
+        echo "shortened $job to $res_time (reservation $res_name at $res_start)"
+        exit 0
+    fi
+    break
+done
 [[ -z $features || -n $move ]] || { echo "check features: $features"; exit 0; }
 margin=0
 if [[ -n $move ]]; then

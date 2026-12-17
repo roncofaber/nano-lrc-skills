@@ -462,6 +462,7 @@ case "$*" in
     *"-o %G"*) [[ $part == etna_c40 ]] && echo gpu:V100:2 || echo '(null)'; exit 0 ;;
     *"-o %m"*) [[ $part == etna_bigmem ]] && echo 190000 || echo 95000; exit 0 ;;
     *"-o %f"*) echo "${PC_FEAT:-(null)}"; exit 0 ;;
+    *"-t idle -o %N"*) [[ $part == etna ]] && echo e1,e2; exit 0 ;;
 esac
 case $part in
     dirac1) printf 'd1 down* x\nd2 drained x\nd3 alloc x\n' ;;
@@ -480,6 +481,7 @@ case "$*" in
     *"-j 3"*) echo 'RUNNING|dirac1|2|2-00:00:00|None' ;;
     *"-j 4"*) echo 'PENDING|dirac1|3|2-00:00:00|Priority' ;;
     *"-j 5"*) echo 'PENDING|dirac1|2|2-00:00:00|Dependency' ;;
+    *"-j 6"*) echo 'PENDING|etna|2|3-00:00:00|Priority' ;;
     *"-j"*) exit 1 ;;
     *) seq 7 ;;
 esac
@@ -487,6 +489,8 @@ SH
 cat > "$pc/scontrol" <<'SH'
 #!/bin/bash
 [[ $1 == update ]] && { echo "$*" >> "${PC_UPD_LOG:-/dev/null}"; exit 0; }
+[[ "$1 $2" == "show res" ]] && { echo "${PC_RES:-}"; exit 0; }
+[[ "$1 $2" == "show hostnames" ]] && { tr ',' '\n' <<< "$3"; exit 0; }
 [[ $2 == job ]] && { echo "JobId=$3 ${PC_EXTRA:-} NumNodes=2-2 NumCPUs=${PC_CPUS:-48} Features=(null) Reservation=(null)"; exit 0; }
 case $3 in dirac1) echo 'MaxTime=UNLIMITED DefMemPerNode=256000' ;; etna_bigmem) echo 'MaxNodes=UNLIMITED MaxTime=3-00:00:00 MinNodes=0' ;; *) echo 'MaxTime=UNLIMITED' ;; esac
 SH
@@ -524,6 +528,13 @@ check "pend_check --move -t raises the time limit only where the target allows i
 check "pend_check --move waits for a job estimated to start soon" "$(PC_START=$(date -d '+10 min' +%Y-%m-%dT%H:%M:%S) pcheck --move -n 1 etna_bigmem | tail -n 1 | cut -c1-39)" "not moved: estimated to start on dirac1"
 check "pend_check --move never moves a job pinned to nodes" "$(PC_EXTRA=ReqNodeList=e1 pcheck --move -n 1 etna_bigmem | tail -n 1)" "not moved: pinned to e1"
 check "pend_check --move never moves a dependency" "$(pcheck --move -n 5 etna_bigmem | tail -n 1)" "a move will not help: Dependency"
+
+res="ReservationName=maint StartTime=$(date -d '+5 hours' +%Y-%m-%dT%H:%M:%S) EndTime=x Nodes=e1 NodeCnt=1"
+check "pend_check names a reservation that blocks a job its partition could start" "$(PC_RES="$res" pcheck 6 | grep -c '^reservation maint at .* blocks this job: it would start now with --time <= 0-04:4[45]:00')" "1"
+rm -f "$tmp/pc_upd.log"
+PC_RES="$res" PC_UPD_LOG="$tmp/pc_upd.log" pcheck --move 6 etna_c40 > /dev/null
+PC_RES="$res" PC_UPD_LOG="$tmp/pc_upd.log" PC_EXTRA="Comment=mdwatch:move=etna_c40,shrink=ok" pcheck --move 6 etna_c40 > /dev/null
+check "pend_check --move shortens only a shrink=ok job blocked by a reservation" "$(grep -c 'TimeLimit=0-04:4[45]:00' "$tmp/pc_upd.log")" "1"
 
 # jobs.sh
 mkdir -p "$tmp/proj/a" "$tmp/projx"
