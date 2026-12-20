@@ -560,7 +560,7 @@ check "job_nodes flags heavy swapping, slow clocks and IB faults, not light swap
 check "job_nodes -s prints only the suspects" "$(PATH="$jn:$PATH" bash "$repo/skills/lrc-nodes/scripts/job_nodes.sh" -s 42)" "$(printf 'n1 SWAPPING si=140 so=0\nn4 SLOW_CLOCK 799MHz (median 2500)\nn5 IB_RATE 40Gb/s (best 56) IB_ERRORS +4 in 5 s')"
 jb="$tmp/jbfake"; mkdir -p "$jb"; cp "$jn/squeue" "$jb/"
 printf '#!/bin/bash\necho "n1 24.0 0 0 0 2095 900 56 0 0 2100"\necho "n2 24.0 0 0 0 2098 900 56 0 0 2100"\necho "n3 24.0 0 0 0 2600 900 56 0 0 2100"\n' > "$jb/srun"; chmod +x "$jb/srun"
-check "job_nodes flags nodes at the base clock even when the whole job is" "$(PATH="$jb:$PATH" bash "$repo/skills/lrc-nodes/scripts/job_nodes.sh" -s 42)" "$(printf 'n1 BASE_CLOCK 2095MHz (base 2100)\nn2 BASE_CLOCK 2098MHz (base 2100)')"
+check "job_nodes notes nodes at the base clock but does not name them as suspects" "$(PATH="$jb:$PATH" bash "$repo/skills/lrc-nodes/scripts/job_nodes.sh" 42 | grep -c BASE_CLOCK)|$(PATH="$jb:$PATH" bash "$repo/skills/lrc-nodes/scripts/job_nodes.sh" -s 42)" "2|"
 check "node_bench report explains an empty folder" "$(bash "$repo/skills/lrc-nodes/scripts/node_bench.sh" report "$tmp" 2>&1 >/dev/null | grep -c "no benchmark results")" "1"
 bash "$repo/skills/lrc-nodes/scripts/node_bench.sh" submit etna >/dev/null 2>&1; check "node_bench submit needs two nodes" "$?" "2"
 nbf="$tmp/nbfake" && mkdir -p "$nbf" && cp "$fake/sacctmgr" "$fake/sinfo" "$nbf/"
