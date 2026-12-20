@@ -8,8 +8,8 @@
 # no InfiniBand port). FLAGS: SWAP (more than 1 GB of swap used, a note: a node with full swap can still run at full
 # speed), SWAPPING (more than 100 pages/s moving; a few pages/s is normal), SLOW_CLOCK (CPUs more than 20% below the
 # job's median clock), BASE_CLOCK (CPUs at or below LRC_BASE_CLOCK_PCT, default 103, percent of the base clock in
-# the CPU model name: turbo off or a power cap, which hits every node of a rack alike and so escapes SLOW_CLOCK), IB_DOWN (port not ACTIVE), IB_RATE (link slower than the job's fastest) and IB_ERRORS (errors
-# rising now). Each node flagged other than SWAP gets one lrc-exclude line to add it to your list. -s prints only those suspects, one "NODE FLAG VALUE..." line each (for
+# the CPU model name: turbo off or a power cap; a note like SWAP, since some nodes run there by configuration), IB_DOWN (port not ACTIVE), IB_RATE (link slower than the job's fastest) and IB_ERRORS (errors
+# rising now). Each node flagged other than SWAP or BASE_CLOCK gets one lrc-exclude line to add it to your list. -s prints only those suspects, one "NODE FLAG VALUE..." line each (for
 # MDWATCH_SLOW_CHECK, so mdwatch names them in its SLOW event).
 set -euo pipefail
 usage() { sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; }
@@ -49,7 +49,7 @@ timeout 120 srun --jobid="$job" --overlap -N "$nnodes" --ntasks-per-node=1 bash 
             if (f[3] > 1024) fl = fl " SWAP"
             if (f[4] + f[5] > 100) { fl = fl " SWAPPING"; ev = ev " SWAPPING si=" f[4] " so=" f[5] }
             if (med > 0 && f[6] < 0.8 * med) { fl = fl " SLOW_CLOCK"; ev = ev " SLOW_CLOCK " f[6] "MHz (median " med ")" }
-            if (f[11] > 0 && f[6] <= f[11] * bpct / 100) { fl = fl " BASE_CLOCK"; ev = ev " BASE_CLOCK " f[6] "MHz (base " f[11] ")" }
+            if (f[11] > 0 && f[6] <= f[11] * bpct / 100) fl = fl " BASE_CLOCK"
             if (f[8] != "-" && f[8] == 0) { fl = fl " IB_DOWN"; ev = ev " IB_DOWN" }
             else if (f[8] != "-" && f[8] < maxr) { fl = fl " IB_RATE"; ev = ev " IB_RATE " f[8] "Gb/s (best " maxr ")" }
             if (f[10] != "-" && f[10] > 0) { fl = fl " IB_ERRORS"; ev = ev " IB_ERRORS +" f[10] " in 5 s" }
